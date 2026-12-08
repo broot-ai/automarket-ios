@@ -391,7 +391,7 @@ struct ListingDetailView: View {
         let done = Checklist.load(l.id).count
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                tool("checklist", "Чек-лист осмотра", done > 0 ? "\(done) из \(Checklist.items.count)" : "14 пунктов") { app.push(.checklist(l.id, "\(l.title), \(l.year)")) }
+                tool("checklist", "Чек-лист", done > 0 ? "\(done) из \(Checklist.items.count)" : "14 пунктов") { app.push(.checklist(l.id, "\(l.title), \(l.year)")) }
                 tool("square.split.2x1", app.compareIds.contains(l.id) ? "В сравнении" : "Сравнить", "\(app.compareIds.count) авто") { app.toggleCompare(l.id) }
                 if let lat = l.lat, let lng = l.lng {
                     tool("map.fill", "Маршрут", l.city) { if let u = URL(string: "maps://?daddr=\(lat),\(lng)") { openURL(u) } }
