@@ -210,6 +210,7 @@ CREATE TABLE IF NOT EXISTS listings (
   lng            REAL,
   contact_phone  TEXT,
   status         TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','moderation','active','unpublished','sold','archived','rejected','blocked')),
+  purchase_price INTEGER,                                -- закупочная цена (видна только продавцу/магазину)
   promoted_until INTEGER,
   vip_until      INTEGER,
   bumped_at      INTEGER,
@@ -323,7 +324,7 @@ CREATE TABLE IF NOT EXISTS messages (
   id         TEXT PRIMARY KEY,
   chat_id    TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   sender_id  TEXT NOT NULL REFERENCES users(id),
-  kind       TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text','image','voice','listing','offer','system','viewing')),
+  kind       TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text','image','voice','listing','offer','system','viewing','video')),
   body       TEXT,
   media_url  TEXT,
   ref_id     TEXT,                              -- listing_id или offer_id
@@ -406,6 +407,26 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC);
+
+-- Затраты на автомобиль (учёт для перекупщиков): ремонт, детали, оформление
+CREATE TABLE IF NOT EXISTS listing_costs (
+  id         TEXT PRIMARY KEY,
+  listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL CHECK (kind IN ('repair','parts','detailing','docs','transport','other')),
+  amount     INTEGER NOT NULL CHECK (amount > 0),
+  note       TEXT,
+  created_by TEXT REFERENCES users(id),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_costs_listing ON listing_costs(listing_id);
+
+-- Автоответ и шаблоны сообщений магазина
+CREATE TABLE IF NOT EXISTS store_chat_settings (
+  store_id       TEXT PRIMARY KEY REFERENCES stores(id) ON DELETE CASCADE,
+  auto_reply     TEXT,
+  templates_json TEXT NOT NULL DEFAULT '[]',
+  updated_at     INTEGER NOT NULL
+);
 
 -- Настройки уведомлений пользователя (какие типы присылать)
 CREATE TABLE IF NOT EXISTS notification_prefs (

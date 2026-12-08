@@ -37,6 +37,7 @@ struct SellDraft: Codable, Equatable {
     var lat: Double?
     var lng: Double?
     var phone = ""
+    var purchasePrice: Int?
     var storeId: String?      // nil = личный профиль
     var step = 0
     var updatedAt = Date()
@@ -66,7 +67,7 @@ struct SellDraft: Codable, Equatable {
             "vin": vin.isEmpty ? nil : vin as Any, "price": price as Any, "description": description,
             "photos": photos.compactMap { $0.remote }, "city": city, "region": region.isEmpty ? nil : region as Any,
             "lat": lat as Any, "lng": lng as Any, "contact_phone": phone.isEmpty ? nil : phone as Any,
-            "store_id": storeId as Any, "publish": publish,
+            "store_id": storeId as Any, "publish": publish, "purchase_price": purchasePrice as Any,
         ]
     }
 

@@ -61,6 +61,8 @@ struct FavoritesView: View {
                 ForEach(list) { c in
                     VStack(alignment: .leading, spacing: 4) {
                         AnimatedVehicleCard(car: c, layout: .row)
+                        let note = ListingNotes.get(c.id)
+                        if !note.isEmpty { Label(note, systemImage: "note.text").font(.caption).foregroundStyle(.secondary).lineLimit(2).padding(.leading, 8) }
                         if let was = c.priceAtAdd, was != c.price {
                             Label(was > c.price ? "Цена снизилась на \(Fmt.price(was - c.price))" : "Цена выросла на \(Fmt.price(c.price - was))",
                                   systemImage: was > c.price ? "arrow.down.circle.fill" : "arrow.up.circle.fill")

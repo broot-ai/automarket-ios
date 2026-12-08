@@ -131,6 +131,7 @@ struct StoreDashboardView: View {
             EmptyStateView(icon: "lock.fill", title: "Нет доступа к статистике", message: "Ваша роль в магазине не позволяет смотреть аналитику. Обратитесь к владельцу.")
         } else {
             VStack(alignment: .leading, spacing: 14) {
+                ProfitCard(storeId: storeId).padding(.horizontal, 20)
                 periodPicker
                 HStack(spacing: 10) {
                     StatTile(title: "Просмотры", value: Fmt.number(d.period.views), icon: "eye.fill", tint: .blue)
@@ -186,6 +187,8 @@ struct StoreDashboardView: View {
                 if d.can("can_manage_store") { row("Информация о магазине", "info.circle.fill") { app.push(.storeSettings(storeId)) } }
                 row("Сотрудники и роли", "person.3.fill") { app.push(.members(storeId)) }
                 if d.can("can_manage_members") { row("Журнал действий", "list.bullet.clipboard.fill") { app.push(.storeAudit(storeId)) } }
+                if d.can("can_manage_store") { row("Автоответы и шаблоны", "text.bubble.fill") { app.push(.storeChatSettings(storeId)) } }
+                if d.can("can_create") { row("Импорт объявлений (фид Авито, CSV)", "square.and.arrow.down.on.square.fill") { app.push(.storeImport(storeId)) } }
                 row("Открыть витрину", "storefront.fill") { app.push(.store(storeId)) }
             }
             if d.can("can_manage_store") {
@@ -286,6 +289,7 @@ struct StoreListingsManager: View {
                             if ["draft", "unpublished", "rejected"].contains(c.status ?? "") { Button { Task { await act(c, "publish") } } label: { Label("Опубликовать", systemImage: "paperplane") } }
                             if ["sold", "archived"].contains(c.status ?? "") { Button { Task { await act(c, "republish") } } label: { Label("Опубликовать снова", systemImage: "arrow.clockwise") } }
                             Button { app.push(.editListing(c.id)) } label: { Label("Редактировать", systemImage: "pencil") }
+                            if dash.can("can_price") { Button { app.push(.costs(c.id, c.title)) } label: { Label("Учёт затрат", systemImage: "banknote") } }
                             if dash.can("can_edit") { Button { assignFor = c } label: { Label("Передать сотруднику", systemImage: "person.crop.circle.badge.arrow.forward") } }
                             if dash.can("can_manage_store") && (app.me?.stores.count ?? 0) > 1 { Button { transferFor = c } label: { Label("Перенести в другой магазин", systemImage: "arrow.left.arrow.right") } }
                             if c.status != "archived" { Button { Task { await act(c, "archive") } } label: { Label("В архив", systemImage: "archivebox") } }

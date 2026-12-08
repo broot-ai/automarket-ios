@@ -606,11 +606,29 @@ private struct LocationStep: View {
 
 private struct ContactsStep: View {
     @Binding var d: SellDraft
+    @State private var chatOnly = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            TextField("+7 900 000-00-00", text: $d.phone).keyboardType(.phonePad).font(.title3.weight(.semibold)).padding(16).glassCard(16)
-            Text("Номер видят только вошедшие пользователи. Можно не указывать — тогда покупатели будут писать в чат.").font(.footnote).foregroundStyle(.secondary)
+            Toggle(isOn: $chatOnly.animation()) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Только чат, номер скрыт").font(.headline)
+                    Text("Никаких звонков от перекупщиков и спама — покупатели пишут в чат").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .tint(Theme.accent).padding(16).glassCard(16)
+            .onChange(of: chatOnly) { _, v in if v { d.phone = "" } }
+            if !chatOnly {
+                TextField("+7 900 000-00-00", text: $d.phone).keyboardType(.phonePad).font(.title3.weight(.semibold)).padding(16).glassCard(16)
+                Text("Номер видят только вошедшие пользователи.").font(.footnote).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Закупочная цена (для учёта)").font(.headline)
+                TextField("За сколько купили, ₽ — необязательно", value: $d.purchasePrice, format: .number).keyboardType(.numberPad).padding(14).glassCard(14)
+                Text("Видите только вы и ваш магазин. Нужна, чтобы считать прибыль.").font(.caption).foregroundStyle(.secondary)
+            }
         }
+        .onAppear { chatOnly = d.phone.isEmpty && d.step == 10 && UserDefaults.standard.bool(forKey: "am_chat_only") }
+        .onDisappear { UserDefaults.standard.set(chatOnly, forKey: "am_chat_only") }
     }
 }
 

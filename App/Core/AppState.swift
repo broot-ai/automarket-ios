@@ -28,6 +28,9 @@ enum Route: Hashable {
     case editListing(String)
     case notificationSettings
     case checklist(String, String)
+    case costs(String, String)
+    case storeChatSettings(String)
+    case storeImport(String)
 }
 
 @MainActor

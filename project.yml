@@ -57,6 +57,7 @@ targets:
         NSPhotoLibraryAddUsageDescription: Автомаркет сохраняет QR-код магазина в галерею, когда вы нажимаете «Сохранить».
         NSLocationWhenInUseUsageDescription: Геолокация нужна, чтобы показать автомобили и магазины рядом с вами.
         NSMicrophoneUsageDescription: Микрофон нужен для голосовых сообщений продавцу.
+        NSSpeechRecognitionUsageDescription: Распознавание речи нужно для голосового поиска автомобилей.
         NSFaceIDUsageDescription: Face ID защищает вход в приложение и кабинет магазина.
         NSSupportsLiveActivities: true
         UIBackgroundModes:

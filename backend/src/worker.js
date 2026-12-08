@@ -579,6 +579,7 @@ route('GET', '/v1/listings/:id', async ({ env, req, url, params }) => {
     seller_reviews: { count: sellerReviews?.n || 0, avg: sellerReviews?.avg ? Math.round(sellerReviews.avg * 10) / 10 : null },
     market: market.n >= 3 ? { count: market.n, avg: Math.round(market.avg), min: market.min, max: market.max } : null,
     is_favorite: !!fav, can_manage: canManage, duplicate_of: canManage ? r.duplicate_of : null,
+    purchase_price: canManage ? r.purchase_price : undefined,
     // Юридические проверки (залог, розыск, ДТП) требуют платного поставщика данных — сервер честно сообщает, что проверка не подключена.
     vin_check: { available: !!env.VIN_PROVIDER_URL, provider: env.VIN_PROVIDER_NAME || null },
   };
@@ -612,7 +613,10 @@ route('POST', '/v1/listings/:id/contact', async ({ env, params }) => {
 // Создание: автомобиль + объявление. mode: personal | store
 route('POST', '/v1/listings', async ({ env, req, url }) => {
   const u = await requireUser(env, req);
-  const b = await readJSON(req);
+  return createListing(env, req, url, u, await readJSON(req));
+});
+
+async function createListing(env, req, url, u, b) {
   const storeId = b.store_id || null;
   let role = 'author';
   if (storeId) role = (await requireStorePerm(env, storeId, u, 'can_create')).acc.role;
@@ -677,6 +681,7 @@ route('POST', '/v1/listings', async ({ env, req, url }) => {
     JSON.stringify(Array.isArray(b.service_history) ? b.service_history.slice(0, 50) : []),
     city, V.str(b.region, 'Регион', { required: false, max: 60 }), V.num(b.lat, 'lat', { min: -90, max: 90 }), V.num(b.lng, 'lng', { min: -180, max: 180 }),
     V.str(b.contact_phone, 'Телефон', { required: false, max: 20 }), status, duplicateOf, ts, ts, status === 'active' ? ts : null, ts));
+  if (b.purchase_price) stmts.push(env.DB.prepare('UPDATE listings SET purchase_price=? WHERE id=?').bind(V.int(b.purchase_price, 'Закупочная цена', { min: 0, max: 2_000_000_000 }), id));
   stmts.push(env.DB.prepare('INSERT INTO price_history(listing_id,price,changed_by,created_at) VALUES(?,?,?,?)').bind(id, price, u.id, ts));
   await env.DB.batch(stmts);
   // фото, уже загруженные через /v1/media
@@ -685,7 +690,7 @@ route('POST', '/v1/listings', async ({ env, req, url }) => {
   await audit(env, req, { actor: u.id, role, store: storeId, action: 'listing.create', type: 'listing', id, data: { status, duplicate_of: duplicateOf } });
   const r = await loadListing(env, id);
   return { ...listingCard(r, url.origin), duplicate_of: duplicateOf, notice: duplicateOf ? 'Похоже, этот автомобиль уже продаётся. Объявление отправлено на проверку модератору.' : null };
-});
+}
 
 async function setPhotos(env, listingId, photos) {
   const list = photos.slice(0, 40).map((p) => (typeof p === 'string' ? { url: p } : p)).filter((p) => p && typeof p.url === 'string' && (/^(media\/|\/media\/|https:\/\/)/.test(p.url) || /^\d{4}-\d{2}\/u_[a-z0-9]+\/[a-f0-9-]+\.(jpg|png|heic|webp)$/.test(p.url)));
@@ -721,6 +726,7 @@ route('PATCH', '/v1/listings/:id', async ({ env, req, url, params }) => {
     owners_count: () => V.int(b.owners_count, 'Владельцы', { min: 0, max: 30, required: false }),
     contact_phone: () => V.str(b.contact_phone, 'Телефон', { required: false, max: 20 }),
     lat: () => V.num(b.lat, 'lat', { min: -90, max: 90 }), lng: () => V.num(b.lng, 'lng', { min: -180, max: 180 }),
+    purchase_price: () => V.int(b.purchase_price, 'Закупочная цена', { min: 0, max: 2_000_000_000, required: false }),
   };
   for (const [k, f] of Object.entries(fields)) if (b[k] !== undefined) { const val = f(); stmts.push(env.DB.prepare(`UPDATE listings SET ${k}=? WHERE id=?`).bind(val, r.id)); changes[k] = val; }
   if (Array.isArray(b.options)) stmts.push(env.DB.prepare('UPDATE listings SET options_json=? WHERE id=?').bind(JSON.stringify(b.options.slice(0, 100).map(String)), r.id));
@@ -1182,7 +1188,7 @@ route('GET', '/v1/chats', async ({ env, req, url }) => {
         id: c.id, listing_id: c.listing_id, title: c.brand ? `${c.brand} ${c.model}, ${c.year}` : 'Объявление удалено', price: c.price,
         cover: media(url.origin, c.cover), peer_name: iAmBuyer ? (c.store_name || c.seller_name) : c.buyer_name,
         peer_avatar: iAmBuyer && c.store_logo ? media(url.origin, c.store_logo) : null, is_store: !!c.store_id && iAmBuyer,
-        last_text: c.last_kind === 'text' ? c.last_text : ({ image: '📷 Фото', voice: '🎤 Голосовое', listing: '🚗 Автомобиль', offer: '💰 Предложение цены', viewing: '📅 Приглашение на осмотр', system: c.last_text }[c.last_kind] || ''),
+        last_text: c.last_kind === 'text' ? c.last_text : ({ image: '📷 Фото', voice: '🎤 Голосовое', listing: '🚗 Автомобиль', offer: '💰 Предложение цены', viewing: '📅 Приглашение на осмотр', video: '🎬 Видеообзор', system: c.last_text }[c.last_kind] || ''),
         last_message_at: c.last_message_at, unread: c.unread, role: iAmBuyer ? 'buyer' : 'seller',
       };
     }),
@@ -1198,7 +1204,7 @@ route('GET', '/v1/chats/:id/messages', async ({ env, req, url, params }) => {
   const blocked = await env.DB.prepare('SELECT 1 FROM chat_blocks WHERE user_id=? AND blocked_id IN (?,?)').bind(u.id, c.buyer_id, c.seller_user_id || '').first();
   const listing = c.listing_id ? await env.DB.prepare(`${LISTING_SELECT} WHERE l.id=?`).bind(c.listing_id).first() : null;
   return {
-    chat: { id: c.id, my_side: c.buyer_id === u.id ? 'buyer' : 'seller', blocked: !!blocked, listing: listing ? listingCard(listing, url.origin) : null },
+    chat: { id: c.id, my_side: c.buyer_id === u.id ? 'buyer' : 'seller', store_id: c.store_id, blocked: !!blocked, listing: listing ? listingCard(listing, url.origin) : null },
     items: rows.results.map((m) => ({ id: m.id, mine: m.sender_id === u.id, kind: m.kind, body: m.body, media: media(url.origin, m.media_url), ref_id: m.ref_id, offer: m.kind === 'offer' ? { amount: m.offer_amount, status: m.offer_status } : null, created_at: m.created_at, delivered: !!m.delivered_at, read: !!m.read_at })),
   };
 });
@@ -1206,17 +1212,24 @@ route('POST', '/v1/chats/:id/messages', async ({ env, req, params }) => {
   const u = await requireUser(env, req);
   const c = await chatAccess(env, params.id, u);
   const b = await readJSON(req);
-  const kind = V.oneOf(b.kind || 'text', 'Тип', ['text', 'image', 'voice', 'listing']);
+  const kind = V.oneOf(b.kind || 'text', 'Тип', ['text', 'image', 'voice', 'listing', 'video']);
   const peer = c.buyer_id === u.id ? c.seller_user_id : c.buyer_id;
   if (peer && await env.DB.prepare('SELECT 1 FROM chat_blocks WHERE user_id=? AND blocked_id=?').bind(peer, u.id).first()) throw forbidden('Собеседник ограничил переписку');
   const body = kind === 'text' ? V.str(b.body, 'Сообщение', { max: 4000 }) : V.str(b.body, 'Подпись', { required: false, max: 500 });
-  const mediaUrl = ['image', 'voice'].includes(kind) ? V.str(b.media, 'Файл', { max: 300 }).replace(/^\/media\//, '') : null;
+  const mediaUrl = ['image', 'voice', 'video'].includes(kind) ? V.str(b.media, 'Файл', { max: 300 }).replace(/^\/media\//, '') : null;
   const id = rid('m'); const ts = now();
   await env.DB.batch([
     env.DB.prepare('INSERT INTO messages(id,chat_id,sender_id,kind,body,media_url,ref_id,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(id, c.id, u.id, kind, body, mediaUrl, kind === 'listing' ? V.str(b.ref_id, 'Объявление') : null, ts),
     env.DB.prepare('UPDATE chats SET last_message_at=? WHERE id=?').bind(ts, c.id),
   ]);
   await notifyChat(env, c, u, kind === 'text' ? body : 'Новое вложение');
+  // автоответ магазина на первое сообщение покупателя
+  if (c.store_id && c.buyer_id === u.id) {
+    const cnt = await env.DB.prepare('SELECT COUNT(*) n FROM messages WHERE chat_id=?').bind(c.id).first();
+    const set = cnt.n === 1 ? await env.DB.prepare('SELECT auto_reply FROM store_chat_settings WHERE store_id=?').bind(c.store_id).first() : null;
+    const owner = set?.auto_reply ? await env.DB.prepare('SELECT owner_user_id FROM stores WHERE id=?').bind(c.store_id).first() : null;
+    if (owner) await env.DB.prepare("INSERT INTO messages(id,chat_id,sender_id,kind,body,created_at) VALUES(?,?,?,'text',?,?)").bind(rid('m'), c.id, owner.owner_user_id, set.auto_reply, ts + 1).run();
+  }
   return { id, created_at: ts };
 });
 // Запись на осмотр: сообщение-приглашение с датой и местом
@@ -1319,7 +1332,7 @@ route('POST', '/v1/verification', async ({ env, req }) => {
 });
 
 // ───────────── Уведомления ─────────────
-const NOTIFY_KINDS = ['message', 'offer', 'price_drop', 'saved_search', 'moderation', 'viewing', 'store'];
+const NOTIFY_KINDS = ['message', 'offer', 'price_drop', 'saved_search', 'deal', 'moderation', 'viewing', 'store'];
 async function prefsOf(env, userId) {
   const r = await env.DB.prepare('SELECT prefs_json FROM notification_prefs WHERE user_id=?').bind(userId).first();
   const p = r ? JSON.parse(r.prefs_json) : {};
@@ -1437,6 +1450,147 @@ async function applyPayment(env, paymentId, actorId) {
   await env.DB.batch(stmts);
   await env.DB.prepare("INSERT INTO audit_logs(actor_id,action,target_type,target_id,data_json,created_at) VALUES(?,'payment.apply','payment',?,?,?)").bind(actorId, p.id, JSON.stringify({ product }), ts).run();
 }
+
+// ───────────── Учёт затрат на автомобиль ─────────────
+const COST_KINDS = ['repair', 'parts', 'detailing', 'docs', 'transport', 'other'];
+async function costAccess(env, req, id) {
+  const u = await requireUser(env, req);
+  const l = await loadListing(env, id);
+  if (l.store_id) await requireStorePerm(env, l.store_id, u, 'can_price'); else await listingAccess(env, l, u);
+  return { u, l };
+}
+route('GET', '/v1/listings/:id/costs', async ({ env, req, params }) => {
+  const { l } = await costAccess(env, req, params.id);
+  const rows = await env.DB.prepare('SELECT c.id, c.kind, c.amount, c.note, c.created_at, p.name AS author FROM listing_costs c LEFT JOIN user_profiles p ON p.user_id=c.created_by WHERE c.listing_id=? ORDER BY c.created_at DESC').bind(l.id).all();
+  const total = rows.results.reduce((a, c) => a + c.amount, 0);
+  const invested = (l.purchase_price || 0) + total;
+  return { items: rows.results, purchase_price: l.purchase_price, costs_total: total, invested, price: l.price, status: l.status,
+    expected_profit: l.purchase_price ? l.price - invested : null };
+});
+route('POST', '/v1/listings/:id/costs', async ({ env, req, params }) => {
+  const { u, l } = await costAccess(env, req, params.id); const b = await readJSON(req);
+  await env.DB.prepare('INSERT INTO listing_costs(id,listing_id,kind,amount,note,created_by,created_at) VALUES(?,?,?,?,?,?,?)')
+    .bind(rid('cost'), l.id, V.oneOf(b.kind, 'Тип', COST_KINDS), V.int(b.amount, 'Сумма', { min: 1, max: 100_000_000 }), V.str(b.note, 'Комментарий', { required: false, max: 200 }), u.id, now()).run();
+  await audit(env, req, { actor: u.id, store: l.store_id, action: 'listing.cost', type: 'listing', id: l.id, data: { amount: b.amount, kind: b.kind } });
+  return { ok: true };
+});
+route('DELETE', '/v1/listings/:id/costs/:cid', async ({ env, req, params }) => {
+  const { l } = await costAccess(env, req, params.id);
+  await env.DB.prepare('DELETE FROM listing_costs WHERE id=? AND listing_id=?').bind(params.cid, l.id).run();
+  return { ok: true };
+});
+route('GET', '/v1/stores/:id/profit', async ({ env, req, params }) => {
+  const u = await requireUser(env, req);
+  await requireStorePerm(env, params.id, u, 'can_stats');
+  const r = await env.DB.prepare(`SELECT COUNT(*) sold, COALESCE(SUM(l.price),0) revenue, COALESCE(SUM(l.purchase_price),0) purchases,
+      COALESCE(SUM((SELECT SUM(amount) FROM listing_costs c WHERE c.listing_id=l.id)),0) costs, SUM(l.purchase_price IS NULL) without_purchase
+    FROM listings l WHERE l.store_id=? AND l.status='sold'`).bind(params.id).first();
+  const stock = await env.DB.prepare(`SELECT COUNT(*) n, COALESCE(SUM(l.purchase_price),0) purchases, COALESCE(SUM((SELECT SUM(amount) FROM listing_costs c WHERE c.listing_id=l.id)),0) costs
+    FROM listings l WHERE l.store_id=? AND l.status IN ('active','unpublished','draft','moderation')`).bind(params.id).first();
+  return { sold: r.sold, revenue: r.revenue, purchases: r.purchases, costs: r.costs, profit: r.revenue - r.purchases - r.costs, sold_without_purchase: r.without_purchase || 0,
+    stock_count: stock.n, stock_invested: stock.purchases + stock.costs };
+});
+
+// ───────────── Автоответ и шаблоны магазина ─────────────
+route('GET', '/v1/stores/:id/chat-settings', async ({ env, req, params }) => {
+  const u = await requireUser(env, req);
+  await requireStorePerm(env, params.id, u, 'can_chat');
+  const r = await env.DB.prepare('SELECT auto_reply, templates_json FROM store_chat_settings WHERE store_id=?').bind(params.id).first();
+  return { auto_reply: r?.auto_reply || '', templates: JSON.parse(r?.templates_json || '[]') };
+});
+route('PUT', '/v1/stores/:id/chat-settings', async ({ env, req, params }) => {
+  const u = await requireUser(env, req);
+  const { acc } = await requireStorePerm(env, params.id, u, 'can_manage_store');
+  const b = await readJSON(req);
+  const templates = (Array.isArray(b.templates) ? b.templates : []).map((t) => String(t).trim().slice(0, 300)).filter(Boolean).slice(0, 20);
+  const auto = V.str(b.auto_reply, 'Автоответ', { required: false, max: 500 }) || null;
+  await env.DB.prepare('INSERT INTO store_chat_settings(store_id,auto_reply,templates_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(store_id) DO UPDATE SET auto_reply=excluded.auto_reply, templates_json=excluded.templates_json, updated_at=excluded.updated_at')
+    .bind(params.id, auto, JSON.stringify(templates), now()).run();
+  await audit(env, req, { actor: u.id, role: acc.role, store: params.id, action: 'store.chat_settings', type: 'store', id: params.id });
+  return { auto_reply: auto || '', templates };
+});
+
+// ───────────── Импорт объявлений: фид Авито Автозагрузки (XML) или CSV ─────────────
+function xmlTag(block, tag) {
+  const m = block.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i'));
+  if (!m) return null;
+  return m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim();
+}
+function parseCSV(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  const sep = (text.split('\n')[0].match(/;/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.some((x) => x.trim())) rows.push(row); row = []; }
+    else cur += ch;
+  }
+  row.push(cur); if (row.some((x) => x.trim())) rows.push(row);
+  const head = (rows.shift() || []).map((h) => h.trim().toLowerCase());
+  return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
+}
+const MAP = {
+  body: { 'седан': 'sedan', 'хетчбэк': 'hatchback', 'хэтчбек': 'hatchback', 'универсал': 'wagon', 'купе': 'coupe', 'кабриолет': 'cabrio', 'внедорожник': 'suv', 'кроссовер': 'crossover', 'минивэн': 'minivan', 'пикап': 'pickup', 'лифтбек': 'hatchback', 'фургон': 'commercial' },
+  engine: { 'бензин': 'petrol', 'дизель': 'diesel', 'гибрид': 'hybrid', 'электро': 'electric', 'газ': 'gas' },
+  tr: { 'автомат': 'automatic', 'механика': 'manual', 'робот': 'robot', 'вариатор': 'cvt' },
+  drive: { 'передний': 'fwd', 'задний': 'rwd', 'полный': 'awd' },
+};
+const pick = (map, v, def) => { const k = String(v || '').toLowerCase(); for (const [ru, en] of Object.entries(map)) if (k.includes(ru)) return en; return def; };
+route('POST', '/v1/stores/:id/import', async ({ env, req, url, params }) => {
+  const u = await requireUser(env, req);
+  await requireStorePerm(env, params.id, u, 'can_create');
+  const b = await readJSON(req);
+  let text = typeof b.content === 'string' ? b.content : '';
+  if (!text && b.url) {
+    const src = V.str(b.url, 'Ссылка на фид', { max: 500 });
+    if (!/^https:\/\//.test(src)) throw bad('Ссылка на фид должна начинаться с https://');
+    const r = await fetch(src, { headers: { 'User-Agent': 'AutomarketImport/1.0' } });
+    if (!r.ok) throw bad(`Не удалось скачать фид: ${r.status}`);
+    text = await r.text();
+  }
+  if (!text) throw bad('Пустой файл');
+  if (text.length > 5_000_000) throw bad('Файл больше 5 МБ — разбейте на части');
+  const items = [];
+  if (/<Ads[\s>]/i.test(text) || /<Ad>/i.test(text)) {
+    for (const m of text.matchAll(/<Ad>([\s\S]*?)<\/Ad>/gi)) {
+      const a = m[1];
+      const images = [...a.matchAll(/<Image[^>]*url="([^"]+)"/gi)].map((x) => x[1]).slice(0, 20);
+      items.push({ make: xmlTag(a, 'Make'), model: xmlTag(a, 'Model'), year: xmlTag(a, 'Year'), price: xmlTag(a, 'Price'), mileage: xmlTag(a, 'Kilometrage'),
+        vin: xmlTag(a, 'VIN'), body: xmlTag(a, 'BodyType'), engine: xmlTag(a, 'FuelType'), tr: xmlTag(a, 'Transmission'), drive: xmlTag(a, 'DriveType'),
+        power: xmlTag(a, 'Power'), volume: xmlTag(a, 'EngineSize'), color: xmlTag(a, 'Color'), description: xmlTag(a, 'Description'), city: xmlTag(a, 'Address'), images });
+    }
+  } else {
+    for (const r of parseCSV(text)) items.push({ make: r['марка'] || r.make, model: r['модель'] || r.model, year: r['год'] || r.year, price: r['цена'] || r.price,
+      mileage: r['пробег'] || r.mileage, vin: r.vin, body: r['кузов'] || r.body, engine: r['двигатель'] || r.engine, tr: r['коробка'] || r.transmission,
+      drive: r['привод'] || r.drive, power: r['мощность'] || r.power, volume: r['объём'] || r['объем'] || r.volume, color: r['цвет'] || r.color,
+      description: r['описание'] || r.description, city: r['город'] || r.city, purchase: r['закупка'] || r.purchase_price, images: (r['фото'] || r.photos || '').split(/[ |]+/).filter((x) => /^https:\/\//.test(x)).slice(0, 20) });
+  }
+  if (!items.length) throw bad('Не нашёл объявлений: нужен фид Авито (<Ad>…</Ad>) или CSV с заголовками марка;модель;год;цена;пробег');
+  if (items.length > 500) throw bad('За раз можно импортировать до 500 автомобилей');
+  const store = await env.DB.prepare('SELECT city FROM stores WHERE id=?').bind(params.id).first();
+  const created = [], skipped = [];
+  for (const [i, it] of items.entries()) {
+    try {
+      const brand = await env.DB.prepare('SELECT id FROM vehicle_brands WHERE lower(name)=lower(?)').bind((it.make || '').trim()).first();
+      if (!brand) throw bad(`марка «${it.make || '—'}» не найдена в справочнике`);
+      const model = await env.DB.prepare('SELECT id FROM vehicle_models WHERE brand_id=? AND lower(name)=lower(?)').bind(brand.id, (it.model || '').trim()).first();
+      if (!model) throw bad(`модель «${it.model || '—'}» не найдена`);
+      const num = (v) => { const n = Number(String(v || '').replace(/[^\d.,]/g, '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null; };
+      const r = await createListing(env, req, url, u, {
+        store_id: params.id, brand_id: brand.id, model_id: model.id, year: Math.round(num(it.year)), price: Math.round(num(it.price)), mileage: Math.round(num(it.mileage) || 0),
+        vin: it.vin || null, body_type: pick(MAP.body, it.body, 'sedan'), engine_type: pick(MAP.engine, it.engine, 'petrol'), transmission: pick(MAP.tr, it.tr, 'automatic'),
+        drive: pick(MAP.drive, it.drive, 'fwd'), power_hp: num(it.power) ? Math.round(num(it.power)) : null, engine_volume: num(it.volume) ? (num(it.volume) > 20 ? num(it.volume) / 1000 : num(it.volume)) : null,
+        color: it.color || null, description: (it.description || '').slice(0, 5000), city: (it.city || store.city).split(',')[0].slice(0, 60),
+        photos: it.images, purchase_price: it.purchase ? Math.round(num(it.purchase)) : null,
+      });
+      created.push(r.id);
+    } catch (e) { skipped.push({ row: i + 1, title: `${it.make || ''} ${it.model || ''}`.trim(), reason: e.message }); }
+  }
+  await audit(env, req, { actor: u.id, store: params.id, action: 'store.import', type: 'store', id: params.id, data: { created: created.length, skipped: skipped.length } });
+  return { created: created.length, skipped };
+});
 
 // ───────────── Публичная страница магазина по ссылке/QR ─────────────
 async function storeLanding(env, url) {
@@ -1592,6 +1746,10 @@ async function cron(env) {
     const { where, args } = buildFilter(u.searchParams);
     const c = await env.DB.prepare(`SELECT COUNT(*) n FROM listings l JOIN vehicles v ON v.id=l.vehicle_id JOIN vehicle_brands b ON b.id=v.brand_id JOIN vehicle_models m ON m.id=v.model_id LEFT JOIN stores s ON s.id=l.store_id LEFT JOIN users au ON au.id=l.author_user_id WHERE ${where.join(' AND ')} AND l.published_at>?`).bind(...args, s.last_checked_at || s.created_at).first();
     if (c.n > 0) await notify(env, s.user_id, 'saved_search', `Новые автомобили: ${s.title}`, `Появилось ${c.n} подходящих объявлений`, 'search', s.id);
+    // выгодные: новые подходящие объявления дешевле рынка на 10% и больше
+    const deals = await env.DB.prepare(`SELECT COUNT(*) n FROM listings l JOIN vehicles v ON v.id=l.vehicle_id JOIN vehicle_brands b ON b.id=v.brand_id JOIN vehicle_models m ON m.id=v.model_id LEFT JOIN stores s ON s.id=l.store_id LEFT JOIN users au ON au.id=l.author_user_id WHERE ${where.join(' AND ')} AND l.published_at>?
+      AND l.price <= 0.9 * (SELECT AVG(l2.price) FROM listings l2 JOIN vehicles v2 ON v2.id=l2.vehicle_id WHERE l2.status='active' AND v2.model_id=v.model_id AND ABS(v2.year-v.year)<=1 AND l2.id<>l.id HAVING COUNT(*)>=3)`).bind(...args, s.last_checked_at || s.created_at).first();
+    if (deals.n > 0) await notify(env, s.user_id, 'deal', `Выгодно: ${s.title}`, `${deals.n} авто дешевле рынка на 10% и больше`, 'search', s.id);
     await env.DB.prepare('UPDATE saved_searches SET last_checked_at=? WHERE id=?').bind(ts, s.id).run();
   }
   // 2) чистка

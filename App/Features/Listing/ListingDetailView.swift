@@ -15,6 +15,11 @@ struct ListingDetailView: View {
     @State private var busy = false
     @State private var info: InfoItem?
     @State private var scrollY: CGFloat = 0
+    @State private var showCalc = false
+    @State private var showNote = false
+    @State private var note = ""
+    @State private var offline = false
+    @State private var contract: URL?
     @Environment(\.heroNamespace) private var hero
 
     var body: some View {
@@ -53,6 +58,20 @@ struct ListingDetailView: View {
                     .opacity(1 - min(0.6, max(0, scrollY) / 500))
                     .padding(.bottom, -56)
                 header(l)
+                if offline { Label("Нет связи — показана сохранённая версия", systemImage: "wifi.slash").font(.footnote.weight(.medium)).foregroundStyle(Theme.warning).padding(.horizontal, 20) }
+                if !note.isEmpty {
+                    Button { showNote = true } label: {
+                        Label(note, systemImage: "note.text").font(.subheadline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12).background(Color.yellow.opacity(0.15), in: .rect(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain).padding(.horizontal, 20)
+                }
+                if l.status == "sold", let r = related, !r.similar.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionHeader(title: "Этот автомобиль уже продан", subtitle: "Посмотрите похожие — в том же ценовом диапазоне")
+                        CarCarousel(cars: r.similar) { _ in }
+                    }
+                }
                 buyerTools(l)
                 if l.canManage == true { ownerPanel(l) }
                 specs(l)
@@ -78,6 +97,8 @@ struct ListingDetailView: View {
         .safeAreaInset(edge: .bottom) { if l.canManage != true && l.status == "active" { contactBar(l) } }
         .toolbar { toolbar(l) }
         .sheet(isPresented: $showOffer) { OfferSheet(listing: l).presentationDetents([.medium]) }
+        .sheet(isPresented: $showCalc) { OwnershipCalculatorView(listing: l) }
+        .sheet(isPresented: $showNote, onDismiss: { note = ListingNotes.get(l.id) }) { NoteSheet(id: l.id) }
         .sheet(isPresented: $showReport) { ReportSheet(targetType: "listing", targetId: l.id).presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: $fullscreen) { FullscreenGallery(photos: l.photos ?? [], index: $galleryIndex) }
     }
@@ -345,6 +366,7 @@ struct ListingDetailView: View {
                 GlassEffectContainer(spacing: 8) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         GlassButton(title: "Изменить", icon: "pencil") { app.push(.editListing(l.id)) }
+                        GlassButton(title: "Затраты", icon: "banknote") { app.push(.costs(l.id, l.title)) }
                         if l.status == "active" {
                             GlassButton(title: "Поднять", icon: "arrow.up.circle", isLoading: busy) { Task { await bump(l) } }
                             GlassButton(title: "Продано", icon: "checkmark.circle", style: .prominent) { Task { await setStatus(l, "sold") } }
@@ -396,6 +418,19 @@ struct ListingDetailView: View {
                 if let lat = l.lat, let lng = l.lng {
                     tool("map.fill", "Маршрут", l.city) { if let u = URL(string: "maps://?daddr=\(lat),\(lng)") { openURL(u) } }
                 }
+                tool("function", "Владение", "налог, бензин, ОСАГО") { showCalc = true }
+                if let pdf = contract {
+                    ShareLink(item: pdf, preview: SharePreview("Договор купли-продажи", image: Image(systemName: "doc.richtext"))) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Image(systemName: "doc.richtext").font(.title3).foregroundStyle(Theme.accent)
+                            Text("Договор").font(.subheadline.weight(.semibold)).lineLimit(1).foregroundStyle(.primary)
+                            Text("шаблон PDF").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .frame(width: 128, alignment: .leading).padding(12).glassCard(18, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+                tool("note.text", "Заметка", note.isEmpty ? "для себя" : "есть") { showNote = true }
                 tool("doc.text.magnifyingglass", "Про VIN", l.vin == nil ? "не указан" : "проверка") { info = vinInfo(l) }
             }
             .padding(.horizontal, 20)
@@ -456,13 +491,22 @@ struct ListingDetailView: View {
     // MARK: - Действия
 
     private func load() async {
-        if state.value == nil { state = .loading }
+        note = ListingNotes.get(id)
+        if state.value == nil {
+            if let cached = DiskCache.load("listing-\(id)", ListingDetail.self) { state = .loaded(cached) } else { state = .loading }
+        }
         do {
             let l: ListingDetail = try await API.shared.get("/v1/listings/\(id)")
-            withAnimation(.smooth) { state = .loaded(l) }
+            withAnimation(.smooth) { state = .loaded(l); offline = false }
+            // сохраняем для просмотра без интернета (избранное и недавно смотренные)
+            DiskCache.save(l, "listing-\(id)")
+            contract = ContractPDF.make(l)
             if l.isFavorite == true { app.favoriteIds.insert(l.id) }
             related = try? await API.shared.get("/v1/listings/\(id)/similar")
-        } catch { if state.value == nil { state = .failed(error.localizedDescription) } }
+        } catch {
+            if state.value == nil { state = .failed(error.localizedDescription) }
+            else if (error as? APIError)?.isOffline == true { offline = true }
+        }
     }
     private func openChat(_ l: ListingDetail) async {
         guard app.isSignedIn else { app.showLogin = true; return }

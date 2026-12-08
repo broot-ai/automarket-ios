@@ -327,6 +327,7 @@ struct SettingsView: View {
     @State private var about = ""
     @State private var faceID = AppSettings.faceIDLock
     @State private var server = AppSettings.serverURL?.absoluteString ?? ""
+    @AppStorage("am_theme") private var theme = "system"
 
     var body: some View {
         Form {
@@ -339,6 +340,9 @@ struct SettingsView: View {
                 }
             }
             Section {
+                Picker(selection: $theme) {
+                    Text("Как в системе").tag("system"); Text("Тёмная").tag("dark"); Text("Светлая").tag("light")
+                } label: { Label("Оформление", systemImage: "circle.lefthalf.filled") }
                 Button { app.push(.notificationSettings) } label: { Label("Уведомления и Dynamic Island", systemImage: "bell.badge") }
             }
             Section("Безопасность") {

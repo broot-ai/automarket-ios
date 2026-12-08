@@ -12,6 +12,9 @@ struct CatalogView: View {
     @State private var showFilters = false
     @State private var grid = false
     @State private var loadTask: Task<Void, Never>?
+    @State private var searchText = ""
+    @State private var understood: [String] = []
+    @State private var showVoice = false
 
     enum Phase: Equatable { case idle, loading, loaded, failed(String), more }
 
@@ -45,7 +48,14 @@ struct CatalogView: View {
             GlassFloatingActionButton(title: "На карте", icon: "map.fill") { app.push(.map(filter)) }
                 .padding(.bottom, isRoot ? 92 : 24)
         }
-        .task { if phase == .idle { await reload() } }
+        .sheet(isPresented: $showVoice) { VoiceSearchSheet { t in searchText = t; Task { await smartSearch(t) } } }
+        .task {
+            if phase == .idle {
+                searchText = filter.query
+                if !isRoot, let u = UserDefaults.standard.stringArray(forKey: "am_last_understood") { understood = u; UserDefaults.standard.removeObject(forKey: "am_last_understood") }
+                await reload()
+            }
+        }
         .onChange(of: filter) { _, _ in
             loadTask?.cancel()
             loadTask = Task { try? await Task.sleep(nanoseconds: 300_000_000); if !Task.isCancelled { await reload() } }
@@ -83,8 +93,9 @@ struct CatalogView: View {
 
     private var controls: some View {
         VStack(spacing: 10) {
-            GlassSearchBar(text: $filter.query, onSubmit: {}, trailing: { showFilters = true }, badge: filter.activeCount)
+            GlassSearchBar(text: $searchText, placeholder: "Марка, модель или фраза", onSubmit: { Task { await smartSearch(searchText) } }, trailing: { showFilters = true }, badge: filter.activeCount, onMic: { showVoice = true })
                 .padding(.horizontal, 20)
+            if !understood.isEmpty { UnderstoodBar(items: understood).padding(.horizontal, 20).transition(.opacity) }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     Menu {
@@ -148,6 +159,17 @@ struct CatalogView: View {
 
     private func cell(_ car: ListingCard, layout: AnimatedVehicleCard.Layout) -> some View {
         AnimatedVehicleCard(car: car, layout: layout)
+    }
+
+    /// Разбор фразы в фильтры; если ничего не понятно — обычный текстовый поиск
+    private func smartSearch(_ text: String) async {
+        let q = text.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { understood = []; var f = filter; f.query = ""; filter = f; return }
+        let r = await QueryParser.resolve(q)
+        var f = r.filter; f.sort = filter.sort
+        withAnimation(.snappy) { understood = r.understood; filter = f }
+        if !r.understood.isEmpty { searchText = "" }
+        UserDefaults.standard.set(([q] + (UserDefaults.standard.stringArray(forKey: "am_search_history") ?? [])).uniqued().prefix(10).map { $0 }, forKey: "am_search_history")
     }
 
     private func reload() async {

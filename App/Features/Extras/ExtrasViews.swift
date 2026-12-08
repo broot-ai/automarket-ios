@@ -75,6 +75,7 @@ struct NotificationSettingsView: View {
         ("viewing", "Осмотры", "calendar.badge.clock", "Приглашения на осмотр и напоминания"),
         ("price_drop", "Снижение цены", "arrow.down.circle.fill", "Автомобиль из избранного подешевел"),
         ("saved_search", "Новые по поискам", "sparkle.magnifyingglass", "Появились машины по сохранённым поискам"),
+        ("deal", "Выгодные предложения", "tag.fill", "Машина по вашему поиску дешевле рынка на 10% и больше"),
         ("moderation", "Модерация и проверка", "checkmark.shield.fill", "Объявление опубликовано или отклонено"),
         ("store", "Магазин", "storefront.fill", "События команды магазина"),
     ]

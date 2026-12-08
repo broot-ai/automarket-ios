@@ -1,6 +1,8 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
+import AVKit
+import UniformTypeIdentifiers
 
 struct ChatsListView: View {
     let storeId: String?
@@ -82,10 +84,15 @@ struct ChatView: View {
     @State private var recorder = VoiceRecorder()
     @State private var showReport = false
     @State private var showViewing = false
+    @State private var video: PhotosPickerItem?
+    @State private var storeTemplates: [String] = []
+    @State private var playing: URL?
+    @State private var uploading = false
     @FocusState private var focused: Bool
 
     private var quickReplies: [String] {
-        thread?.chat.mySide == "seller"
+        if thread?.chat.mySide == "seller", !storeTemplates.isEmpty { return storeTemplates }
+        return thread?.chat.mySide == "seller"
             ? ["Да, автомобиль в продаже", "Можно посмотреть сегодня", "Торг у капота", "Отправлю видео"]
             : ["Автомобиль ещё в продаже?", "Когда можно посмотреть?", "Возможен торг?", "Пришлите VIN, пожалуйста"]
     }
@@ -147,6 +154,13 @@ struct ChatView: View {
             }
         }
         .onChange(of: photo) { _, p in Task { await sendPhoto(p) } }
+        .onChange(of: video) { _, v in Task { await sendVideo(v) } }
+        .fullScreenCover(item: Binding(get: { playing.map { IdentURL(url: $0) } }, set: { playing = $0?.url })) { v in
+            ZStack(alignment: .topTrailing) {
+                VideoPlayer(player: AVPlayer(url: v.url)).ignoresSafeArea()
+                GlassIconButton(icon: "xmark") { playing = nil }.padding()
+            }
+        }
     }
 
     @ViewBuilder private func bubble(_ m: Message) -> some View {
@@ -195,6 +209,19 @@ struct ChatView: View {
             }
         case "viewing":
             viewingCard(m)
+        case "video":
+            Button { playing = API.shared.media(m.media) } label: {
+                ZStack {
+                    LinearGradient(colors: [Color(white: 0.25), Color(white: 0.08)], startPoint: .top, endPoint: .bottom)
+                    VStack(spacing: 6) {
+                        Image(systemName: "play.circle.fill").font(.system(size: 44)).foregroundStyle(.white)
+                        Text("Видеообзор").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 220, height: 140).clipShape(.rect(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Смотреть видеообзор")
         case "listing":
             Button { if let id = m.refId { app.push(.listing(id)) } } label: { Label("Открыть автомобиль", systemImage: "car.fill").font(.subheadline.weight(.semibold)) }
                 .buttonStyle(.plain)
@@ -209,15 +236,21 @@ struct ChatView: View {
             if thread?.chat.blocked == true {
                 Text("Вы заблокировали собеседника").font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
             } else {
-                if messages.count < 3 {
+                if messages.count < 3 || (!storeTemplates.isEmpty && thread?.chat.mySide == "seller") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) { ForEach(quickReplies, id: \.self) { q in Chip(title: q) { text = q; Task { await send() } } } }.padding(.horizontal, 12)
                     }
                 }
                 GlassEffectContainer(spacing: 8) {
                     HStack(alignment: .bottom, spacing: 8) {
-                        PhotosPicker(selection: $photo, matching: .images) { Image(systemName: "photo").font(.title3).frame(width: 40, height: 40) }
-                            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Отправить фото")
+                        Menu {
+                            PhotosPicker(selection: $photo, matching: .images) { Label("Фото", systemImage: "photo") }
+                            PhotosPicker(selection: $video, matching: .videos) { Label("Видеообзор машины", systemImage: "video") }
+                            Button { showViewing = true } label: { Label("Назначить осмотр", systemImage: "calendar.badge.plus") }
+                        } label: {
+                            Group { if uploading { ProgressView() } else { Image(systemName: "plus").font(.title3.weight(.semibold)) } }.frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Вложения")
                         if recorder.isRecording {
                             HStack {
                                 Circle().fill(Theme.danger).frame(width: 10, height: 10)
@@ -255,6 +288,10 @@ struct ChatView: View {
     private func load(full: Bool) async {
         do {
             let t: ChatThread = try await API.shared.get("/v1/chats/\(chatId)/messages")
+            if thread == nil, t.chat.mySide == "seller", let sid = t.chat.storeId {
+                struct S: Decodable { let templates: [String] }
+                if let s: S = try? await API.shared.get("/v1/stores/\(sid)/chat-settings") { storeTemplates = s.templates }
+            }
             thread = t
             LiveActivities.syncOffers(chatId: chatId, messages: t.items)
             if t.items.map(\.id) != messages.map(\.id) || t.items.map(\.read) != messages.map(\.read) || t.items.map(\.offer) != messages.map(\.offer) {
@@ -283,6 +320,20 @@ struct ChatView: View {
             await load(full: false)
         } catch { self.error = error.localizedDescription }
     }
+    private func sendVideo(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        uploading = true; defer { uploading = false; video = nil }
+        guard let data = try? await item.loadTransferable(type: Data.self) else { error = "Не удалось прочитать видео"; return }
+        guard data.count < 190_000_000 else { error = "Видео больше 190 МБ — снимите короче (до 2–3 минут)"; return }
+        let isMP4 = item.supportedContentTypes.contains { $0.conforms(to: .mpeg4Movie) }
+        do {
+            let up = try await API.shared.upload(data, contentType: isMP4 ? "video/mp4" : "video/quicktime")
+            let _: IDResponse = try await API.shared.post("/v1/chats/\(chatId)/messages", ["kind": "video", "media": up.key])
+            Haptics.tap(.success)
+            await load(full: false)
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func toggleVoice() async {
         if recorder.isRecording {
             guard let url = recorder.stop(), let data = try? Data(contentsOf: url) else { return }
@@ -427,3 +478,5 @@ struct ViewingSheet: View {
         }
     }
 }
+
+struct IdentURL: Identifiable { let url: URL; var id: String { url.absoluteString } }

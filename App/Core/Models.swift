@@ -266,7 +266,7 @@ struct Message: Codable, Identifiable, Hashable {
     var delivered: Bool?
     var read: Bool?
 }
-struct ChatInfo: Codable, Hashable { var id: String; var mySide: String; var blocked: Bool?; var listing: ListingCard? }
+struct ChatInfo: Codable, Hashable { var id: String; var mySide: String; var storeId: String?; var blocked: Bool?; var listing: ListingCard? }
 struct ChatThread: Codable, Hashable { var chat: ChatInfo; var items: [Message] }
 
 struct DayStat: Codable, Hashable, Identifiable { var day: String; var views: Int; var contacts: Int; var favorites: Int?; var id: String { day } }

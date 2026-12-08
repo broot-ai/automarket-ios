@@ -151,7 +151,10 @@ struct AnimatedVehicleCard: View {
                         PriceBadge(kind: car.priceBadge)
                     }
                     Spacer()
-                    FavoriteButton(id: car.id)
+                    VStack(spacing: 8) {
+                        FavoriteButton(id: car.id)
+                        CompareButton(id: car.id)
+                    }
                 }
                 .padding(10)
                 if gallery.count > 1 {
@@ -294,6 +297,25 @@ struct SellerTag: View {
     }
 }
 
+/// Добавить в сравнение одним нажатием прямо из ленты
+struct CompareButton: View {
+    var id: String
+    @Environment(AppState.self) private var app
+    var body: some View {
+        let on = app.compareIds.contains(id)
+        Button { app.toggleCompare(id) } label: {
+            Image(systemName: on ? "square.split.2x1.fill" : "square.split.2x1")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(on ? Theme.accent : .white)
+                .symbolEffect(.bounce, value: on)
+                .frame(width: 38, height: 38).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(on ? "Убрать из сравнения" : "Добавить к сравнению")
+    }
+}
+
 struct FavoriteButton: View {
     var id: String
     var small = false
@@ -415,6 +437,7 @@ struct GlassSearchBar: View {
     var trailing: (() -> Void)? = nil
     var trailingIcon = "slider.horizontal.3"
     var badge: Int = 0
+    var onMic: (() -> Void)? = nil
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -430,6 +453,9 @@ struct GlassSearchBar: View {
                     if !text.isEmpty {
                         Button { text = ""; onSubmit() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                             .buttonStyle(.plain).accessibilityLabel("Очистить")
+                    } else if let onMic {
+                        Button { Haptics.tap(.light); onMic() } label: { Image(systemName: "mic.fill").foregroundStyle(Theme.accent) }
+                            .buttonStyle(.plain).accessibilityLabel("Голосовой поиск")
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 13)

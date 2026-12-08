@@ -223,6 +223,50 @@ test('карточка: фото для листания, снижение це�
   assert.equal(all.find((x) => x.id === ids[0]).price_drop, 50000);
 });
 
+test('магазин: импорт CSV, учёт затрат и прибыль, автоответ; покупатель закупку не видит', async () => {
+  const { env, call, login } = setup();
+  const owner = await login(100, 'Перекуп');
+  const s = await call('POST', '/v1/stores', { token: owner, body: { name: 'Импорт', kind: 'reseller', city: 'Сургут', phone: '+79990001122' } });
+  const csv = 'марка;модель;год;цена;пробег;коробка;привод;кузов;закупка\nToyota;Camry;2020;2500000;60000;автомат;передний;седан;2100000\nНетТакой;Х;2020;1;1;;;;\nKia;Rio;2019;1100000;80000;механика;передний;седан;';
+  const imp = await call('POST', `/v1/stores/${s.id}/import`, { token: owner, body: { content: csv } });
+  assert.equal(imp.created, 2, JSON.stringify(imp.skipped));
+  assert.equal(imp.skipped.length, 1);
+  const list = (await call('GET', `/v1/stores/${s.id}/manage/listings`, { token: owner })).items;
+  const camry = list.find((x) => x.title === 'Toyota Camry');
+  await call('POST', `/v1/listings/${camry.id}/costs`, { token: owner, body: { kind: 'repair', amount: 150000, note: 'Ходовая' } });
+  const costs = await call('GET', `/v1/listings/${camry.id}/costs`, { token: owner });
+  assert.equal(costs.invested, 2250000);
+  assert.equal(costs.expected_profit, 250000);
+  await call('POST', `/v1/listings/${camry.id}/status`, { token: owner, body: { action: 'sold' } });
+  const profit = await call('GET', `/v1/stores/${s.id}/profit`, { token: owner });
+  assert.equal(profit.profit, 250000);
+  const buyer = await login(101, 'Покупатель');
+  const kia = list.find((x) => x.title === 'Kia Rio');
+  const view = await call('GET', `/v1/listings/${kia.id}`, { token: buyer });
+  assert.equal(view.purchase_price, undefined);
+  const denied = await call('GET', `/v1/listings/${kia.id}/costs`, { token: buyer });
+  assert.equal(denied.http, 403);
+  await call('PUT', `/v1/stores/${s.id}/chat-settings`, { token: owner, body: { auto_reply: 'Спасибо! Ответим в течение 15 минут.', templates: ['В наличии', ''] } });
+  const chat = await call('POST', '/v1/chats', { token: buyer, body: { listing_id: kia.id } });
+  await call('POST', `/v1/chats/${chat.id}/messages`, { token: buyer, body: { body: 'Здравствуйте' } });
+  const msgs = await call('GET', `/v1/chats/${chat.id}/messages`, { token: buyer });
+  assert.equal(msgs.items.length, 2);
+  assert.equal(msgs.items[1].body, 'Спасибо! Ответим в течение 15 минут.');
+  const set = await call('GET', `/v1/stores/${s.id}/chat-settings`, { token: owner });
+  assert.deepEqual(set.templates, ['В наличии']);
+});
+
+test('импорт фида Авито (XML)', async () => {
+  const { call, login } = setup();
+  const owner = await login(110, 'Салон');
+  const s = await call('POST', '/v1/stores', { token: owner, body: { name: 'Фид', kind: 'showroom', city: 'Тюмень', phone: '+79990001122' } });
+  const xml = `<Ads formatVersion="3" target="Avito.ru"><Ad><Id>1</Id><Make>BMW</Make><Model>X5</Model><Year>2021</Year><Price>7900000</Price><Kilometrage>30000</Kilometrage><BodyType>Внедорожник</BodyType><FuelType>Дизель</FuelType><Transmission>Автомат</Transmission><DriveType>Полный</DriveType><Power>249</Power><EngineSize>3.0</EngineSize><Description><![CDATA[<p>Отличное состояние</p>]]></Description></Ad></Ads>`;
+  const imp = await call('POST', `/v1/stores/${s.id}/import`, { token: owner, body: { content: xml } });
+  assert.equal(imp.created, 1, JSON.stringify(imp.skipped));
+  const l = (await call('GET', `/v1/stores/${s.id}/listings`)).items[0];
+  assert.equal(l.drive, 'awd'); assert.equal(l.engine_type, 'diesel'); assert.equal(l.power_hp, 249);
+});
+
 test('поиск, фильтры, главная, избранное', async () => {
   const { env, call, login } = setup();
   const t = await login(50, 'Продавец');

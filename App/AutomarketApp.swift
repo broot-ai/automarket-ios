@@ -5,6 +5,7 @@ struct AutomarketApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var app = AppState()
     @State private var motion = Motion()
+    @AppStorage("am_theme") private var theme = "system"
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -13,6 +14,7 @@ struct AutomarketApp: App {
                 .environment(app)
                 .environment(motion)
                 .tint(Theme.accent)
+                .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
                 .task {
                     await app.start()
                     motion.start()
@@ -266,6 +268,9 @@ extension View {
             case .editListing(let id): EditListingView(id: id)
             case .notificationSettings: NotificationSettingsView()
             case .checklist(let id, let title): InspectionChecklistView(listingId: id, title: title)
+            case .costs(let id, let title): CostsView(listingId: id, title: title)
+            case .storeChatSettings(let id): StoreChatSettingsView(storeId: id)
+            case .storeImport(let id): StoreImportView(storeId: id)
             }
         }
     }

@@ -4,12 +4,13 @@ struct HomeView: View {
     @Environment(AppState.self) private var app
     @State private var state: Loadable<Home> = .idle
     @State private var search = ""
+    @State private var showVoice = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 header
-                GlassSearchBar(text: $search, onSubmit: openSearch, trailing: { app.push(.map(SearchFilter())) }, trailingIcon: "map.fill")
+                GlassSearchBar(text: $search, placeholder: "Например: кроссовер до 2 млн, автомат", onSubmit: openSearch, trailing: { app.push(.map(SearchFilter())) }, trailingIcon: "map.fill", onMic: { showVoice = true })
                     .padding(.horizontal, 20)
                 categories
                 LoadableView(state: state, retry: { Task { await load() } }) {
@@ -25,6 +26,7 @@ struct HomeView: View {
         .tabBarInset()
         .appBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showVoice) { VoiceSearchSheet { t in search = t; openSearch() } }
         .task { if state.value == nil { await load() } }
         .onReceive(NotificationCenter.default.publisher(for: .amListingsChanged)) { _ in Task { await load() } }
     }
@@ -195,11 +197,15 @@ struct HomeView: View {
     }
 
     private func openSearch() {
-        guard !search.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        var f = SearchFilter(); f.query = search
-        UserDefaults.standard.set(([search] + (UserDefaults.standard.stringArray(forKey: "am_search_history") ?? [])).uniqued().prefix(10).map { $0 }, forKey: "am_search_history")
-        app.push(.catalog(f))
+        let q = search.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        UserDefaults.standard.set(([q] + (UserDefaults.standard.stringArray(forKey: "am_search_history") ?? [])).uniqued().prefix(10).map { $0 }, forKey: "am_search_history")
         search = ""
+        Task {
+            let r = await QueryParser.resolve(q)
+            UserDefaults.standard.set(r.understood, forKey: "am_last_understood")
+            app.push(.catalog(r.filter))
+        }
     }
 }
 
