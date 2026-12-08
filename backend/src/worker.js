@@ -680,7 +680,7 @@ route('POST', '/v1/listings', async ({ env, req, url }) => {
 });
 
 async function setPhotos(env, listingId, photos) {
-  const list = photos.slice(0, 40).map((p) => (typeof p === 'string' ? { url: p } : p)).filter((p) => p && typeof p.url === 'string' && /^(media\/|\/media\/|https:\/\/)/.test(p.url));
+  const list = photos.slice(0, 40).map((p) => (typeof p === 'string' ? { url: p } : p)).filter((p) => p && typeof p.url === 'string' && (/^(media\/|\/media\/|https:\/\/)/.test(p.url) || /^\d{4}-\d{2}\/u_[a-z0-9]+\/[a-f0-9-]+\.(jpg|png|heic|webp)$/.test(p.url)));
   const stmts = [env.DB.prepare('DELETE FROM listing_photos WHERE listing_id=?').bind(listingId)];
   list.forEach((p, i) => stmts.push(env.DB.prepare('INSERT INTO listing_photos(id,listing_id,url,position,is_main,width,height) VALUES(?,?,?,?,?,?,?)')
     .bind(rid('ph'), listingId, p.url.replace(/^\/media\//, 'media/').replace(/^media\//, ''), i, i === 0 ? 1 : 0, p.width || null, p.height || null)));

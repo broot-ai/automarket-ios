@@ -180,6 +180,17 @@ test('дубли: тот же VIN у того же продавца — отка
   assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM vehicles WHERE vin=?').get(vin).n, 1);
 });
 
+test('фото: ключ из /v1/media сохраняется и отдаётся полным адресом', async () => {
+  const { env, call, login } = setup();
+  const t = await login(70, 'Фото');
+  const key = '2026-12/u_abc123/0f8fad5b-d9cb-469f-a165-70867728950e.jpg';
+  const l = await call('POST', '/v1/listings', { token: t, body: car(env, { photos: [key, 'javascript:alert(1)'] }) });
+  const d = await call('GET', `/v1/listings/${l.id}`);
+  assert.equal(d.photos.length, 1);
+  assert.equal(d.photos[0].url, 'https://api.test/media/' + key);
+  assert.equal(d.cover, 'https://api.test/media/' + key);
+});
+
 test('поиск, фильтры, главная, избранное', async () => {
   const { env, call, login } = setup();
   const t = await login(50, 'Продавец');
