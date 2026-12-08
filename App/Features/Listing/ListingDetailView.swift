@@ -352,9 +352,9 @@ struct ListingDetailView: View {
                         else if !app.isSignedIn { app.showLogin = true }
                         else { app.flash("Продавец скрыл телефон — напишите в чат") }
                     }
-                } label: { Label("Позвонить", systemImage: "phone.fill").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                    .buttonStyle(.glass).controlSize(.large)
-                Button { Task { await openChat(l) } } label: { Label("Написать", systemImage: "message.fill").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                } label: { Image(systemName: "phone.fill").font(.title3).padding(.vertical, 4).padding(.horizontal, 6) }
+                    .buttonStyle(.glass).controlSize(.large).accessibilityLabel("Позвонить")
+                Button { Task { await openChat(l) } } label: { Label("Написать продавцу", systemImage: "message.fill").lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 6) }
                     .buttonStyle(.glassProminent).tint(Theme.accent).controlSize(.large)
                 Button { if app.isSignedIn { showOffer = true } else { app.showLogin = true } } label: {
                     Image(systemName: "rublesign.circle.fill").font(.title2).padding(.vertical, 2)

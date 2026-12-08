@@ -122,7 +122,7 @@ jobs:
           wrangler d1 execute automarket --local --file=seed.sql >/dev/null
           nohup wrangler dev --local --port 8787 --ip 127.0.0.1 --var DEV_LOGIN:1 > ../wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 2; done
-          node scripts/seed-demo.mjs http://127.0.0.1:8787 > ../demo-ids.json
+          node scripts/seed-demo.mjs http://127.0.0.1:8787 > ../demo-ids.json 2> ../seed.log; cat ../seed.log
           cat ../demo-ids.json
 
       - name: Собрать для симулятора
@@ -188,11 +188,12 @@ jobs:
         run: |
           git config user.name "build-bot"; git config user.email "build-bot@users.noreply.github.com"
           cp -R screens /tmp/screens
+          cp seed.log /tmp/seed.log 2>/dev/null || true
           git checkout --orphan screenshots
           git rm -rfq --cached . >/dev/null 2>&1 || true
           rm -rf ./* 2>/dev/null || true
           cp -R /tmp/screens ./screens
-          { echo "# Скриншоты Автомаркета"; echo; echo "Сборка ${{ github.run_number }}, коммит ${{ github.sha }}. Сняты автоматически на симуляторе iPhone с локальным сервером и демо-данными."; echo; for f in screens/*.png; do echo "### $(basename $f .png)"; echo "<img src=\"$f\" width=\"300\">"; echo; done; } > README.md
+          { echo "# Скриншоты Автомаркета"; echo; echo "Сборка ${{ github.run_number }}, коммит ${{ github.sha }}. Сняты автоматически на симуляторе iPhone с локальным сервером и демо-данными."; echo; echo '<details><summary>Лог наполнения</summary>'; echo; echo '```'; cat /tmp/seed.log 2>/dev/null; echo '```'; echo '</details>'; echo; for f in screens/*.png; do echo "### $(basename $f .png)"; echo "<img src=\"$f\" width=\"300\">"; echo; done; } > README.md
           git add -f screens README.md
           git commit -qm "Скриншоты сборки ${{ github.run_number }}"
           git push -f origin screenshots

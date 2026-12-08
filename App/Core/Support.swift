@@ -7,7 +7,13 @@ import LocalAuthentication
 
 enum Keychain {
     private static let service = "ru.automarket.app"
+    /// Копия в памяти: если Keychain недоступен (неподписанная сборка в симуляторе), сессия всё равно живёт
+    private static var memory: [String: String] = [:]
     static func get(_ key: String) -> String? {
+        if let m = memory[key] { return m }
+        #if targetEnvironment(simulator)
+        if let v = UserDefaults.standard.string(forKey: "kc_" + key) { return v }
+        #endif
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: key, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
@@ -15,6 +21,10 @@ enum Keychain {
         return String(data: d, encoding: .utf8)
     }
     static func set(_ key: String, _ value: String?) {
+        memory[key] = value
+        #if targetEnvironment(simulator)
+        UserDefaults.standard.set(value, forKey: "kc_" + key)
+        #endif
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
         SecItemDelete(q as CFDictionary)
         guard let value, let d = value.data(using: .utf8) else { return }

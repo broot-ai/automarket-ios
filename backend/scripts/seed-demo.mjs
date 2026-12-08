@@ -36,8 +36,9 @@ async function commonsPhotos(query, n = 3) {
       const buf = Buffer.from(await img.arrayBuffer());
       keys.push(buf);
     }
+    console.error(`фото «${query}»: найдено ${urls.length}, скачано ${keys.length}`);
     return keys;
-  } catch { return []; }
+  } catch (e) { console.error(`фото «${query}»: ошибка ${e.message}`); return []; }
 }
 
 const brands = (await api('GET', '/v1/catalog/brands')).items;
@@ -92,7 +93,7 @@ const ids = [];
 for (const [i, c] of cars.entries()) {
   const photos = [];
   for (const buf of await commonsPhotos(`${c.b} ${c.m} car`, 3)) {
-    try { photos.push((await api('POST', '/v1/media', { token: c.by, raw: buf, type: 'image/jpeg' })).key); } catch {}
+    try { photos.push((await api('POST', '/v1/media', { token: c.by, raw: buf, type: 'image/jpeg' })).key); } catch (e) { console.error('загрузка фото: ' + e.message); }
   }
   const l = await api('POST', '/v1/listings', { token: c.by, body: {
     ...(await modelId(c.b, c.m)), year: c.year, body_type: c.body_type, engine_type: c.engine_type, engine_volume: c.engine_volume, power_hp: c.power_hp,
