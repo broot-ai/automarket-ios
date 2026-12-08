@@ -1,0 +1,126 @@
+FAILED 190194ead06e192789bbf98d09b8635366e559bd
+--- sim build errors ---
+/Users/runner/work/automarket-ios/automarket-ios/App/Features/Sell/CarCaptureView.swift:217:26: error: missing argument label 'returning:' in call
+--- sim tail ---
+    
+
+SwiftCompile normal arm64 /Users/runner/work/automarket-ios/automarket-ios/App/Features/Stores/StoreDashboardView.swift (in target 'Automarket' from project 'Automarket')
+    cd /Users/runner/work/automarket-ios/automarket-ios
+    
+
+SwiftCompile normal arm64 /Users/runner/work/automarket-ios/automarket-ios/App/Features/Stores/StoreForms.swift (in target 'Automarket' from project 'Automarket')
+    cd /Users/runner/work/automarket-ios/automarket-ios
+    
+
+SwiftCompile normal arm64 /Users/runner/work/automarket-ios/automarket-ios/App/Features/Stores/StorePageView.swift (in target 'Automarket' from project 'Automarket')
+    cd /Users/runner/work/automarket-ios/automarket-ios
+    
+
+SwiftCompile normal arm64 /Users/runner/work/automarket-ios/automarket-ios/App/Core/Support.swift (in target 'Automarket' from project 'Automarket')
+    cd /Users/runner/work/automarket-ios/automarket-ios
+    
+
+SwiftCompile normal arm64 /Users/runner/work/automarket-ios/automarket-ios/App/DesignSystem/Theme.swift (in target 'Automarket' from project 'Automarket')
+    cd /Users/runner/work/automarket-ios/automarket-ios
+    
+
+SwiftCompile normal arm64 /Users/runner/work/automarket-ios/automarket-ios/App/Core/WidgetBridge.swift (in target 'Automarket' from project 'Automarket')
+    cd /Users/runner/work/automarket-ios/automarket-ios
+    
+
+SwiftCompile normal arm64 /Users/runner/work/_temp/sim/Build/Intermediates.noindex/Automarket.build/Debug-iphonesimulator/Automarket.build/DerivedSources/GeneratedAssetSymbols.swift (in target 'Automarket' from project 'Automarket')
+    cd /Users/runner/work/automarket-ios/automarket-ios
+    
+
+SwiftEmitModule normal x86_64 Emitting\ module\ for\ Automarket (in target 'Automarket' from project 'Automarket')
+
+** BUILD FAILED **
+
+
+The following build commands failed:
+	SwiftCompile normal arm64 /Users/runner/work/automarket-ios/automarket-ios/App/Features/Sell/CarCaptureView.swift (in target 'Automarket' from project 'Automarket')
+	SwiftCompile normal arm64 Compiling\ API.swift,\ AppState.swift,\ AuthViews.swift,\ AutomarketApp.swift,\ CarCaptureView.swift,\ CatalogView.swift,\ ChatViews.swift,\ Components.swift,\ ExtrasViews.swift,\ FavoritesView.swift /Users/runner/work/automarket-ios/automarket-ios/App/Core/API.swift /Users/runner/work/automarket-ios/automarket-ios/App/Core/AppState.swift /Users/runner/work/automarket-ios/automarket-ios/App/Features/Auth/AuthViews.swift /Users/runner/work/automarket-ios/automarket-ios/App/AutomarketApp.swift /Users/runner/work/automarket-ios/automarket-ios/App/Features/Sell/CarCaptureView.swift /Users/runner/work/automarket-ios/automarket-ios/App/Features/Catalog/CatalogView.swift /Users/runner/work/automarket-ios/automarket-ios/App/Features/Chats/ChatViews.swift /Users/runner/work/automarket-ios/automarket-ios/App/DesignSystem/Components.swift /Users/runner/work/automarket-ios/automarket-ios/App/Features/Extras/ExtrasViews.swift /Users/runner/work/automarket-ios/automarket-ios/App/Features/Favorites/FavoritesView.swift (in target 'Automarket' from project 'Automarket')
+	Building project Automarket with scheme Automarket and configuration Debug
+(3 failures)
+--- wrangler ---
+[wrangler:info] GET /v1/catalog/brands/1/models 200 OK (7ms)
+[wrangler:info] POST /v1/listings 200 OK (40ms)
+[wrangler:info] POST /v1/media 200 OK (25ms)
+[wrangler:info] POST /v1/media 200 OK (36ms)
+[wrangler:info] POST /v1/media 200 OK (18ms)
+[wrangler:info] GET /v1/catalog/brands/18/models 200 OK (3ms)
+[wrangler:info] POST /v1/listings 200 OK (13ms)
+[wrangler:info] POST /v1/media 200 OK (45ms)
+[wrangler:info] POST /v1/media 200 OK (40ms)
+[wrangler:info] POST /v1/media 200 OK (32ms)
+[wrangler:info] GET /v1/catalog/brands/6/models 200 OK (17ms)
+[wrangler:info] POST /v1/listings 200 OK (30ms)
+[wrangler:info] POST /v1/media 200 OK (53ms)
+[wrangler:info] POST /v1/media 200 OK (32ms)
+[wrangler:info] POST /v1/media 200 OK (14ms)
+[wrangler:info] GET /v1/catalog/brands/7/models 200 OK (8ms)
+[wrangler:info] POST /v1/listings 200 OK (22ms)
+[wrangler:info] POST /v1/media 200 OK (55ms)
+[wrangler:info] POST /v1/media 200 OK (25ms)
+[wrangler:info] POST /v1/media 200 OK (22ms)
+[wrangler:info] GET /v1/catalog/brands/29/models 200 OK (4ms)
+[wrangler:info] POST /v1/listings 200 OK (30ms)
+[wrangler:info] POST /v1/media 200 OK (33ms)
+[wrangler:info] POST /v1/media 200 OK (17ms)
+[wrangler:info] POST /v1/media 200 OK (31ms)
+[wrangler:info] GET /v1/catalog/brands/15/models 200 OK (5ms)
+[wrangler:info] POST /v1/listings 200 OK (28ms)
+[wrangler:info] POST /v1/media 200 OK (46ms)
+[wrangler:info] POST /v1/media 200 OK (19ms)
+[wrangler:info] POST /v1/media 200 OK (33ms)
+[wrangler:info] GET /v1/catalog/brands/2/models 200 OK (4ms)
+[wrangler:info] POST /v1/listings 200 OK (21ms)
+[wrangler:info] POST /v1/media 200 OK (41ms)
+[wrangler:info] POST /v1/media 200 OK (49ms)
+[wrangler:info] POST /v1/media 200 OK (45ms)
+[wrangler:info] GET /v1/catalog/brands/28/models 200 OK (10ms)
+[wrangler:info] POST /v1/listings 200 OK (37ms)
+[wrangler:info] POST /v1/media 200 OK (70ms)
+[wrangler:info] POST /v1/media 200 OK (25ms)
+[wrangler:info] POST /v1/media 200 OK (38ms)
+[wrangler:info] GET /v1/catalog/brands/9/models 200 OK (7ms)
+[wrangler:info] POST /v1/listings 200 OK (19ms)
+[wrangler:info] POST /v1/media 200 OK (27ms)
+[wrangler:info] POST /v1/media 200 OK (40ms)
+[wrangler:info] GET /v1/catalog/brands/3/models 200 OK (6ms)
+[wrangler:info] POST /v1/listings 200 OK (21ms)
+[wrangler:info] PATCH /v1/listings/l_ebfb929c00ca4c8d9e13 200 OK (19ms)
+[wrangler:info] PATCH /v1/listings/l_a8ea9499ced340049e62 200 OK (17ms)
+[wrangler:info] GET /v1/catalog/brands/11/models 200 OK (3ms)
+[wrangler:info] POST /v1/listings 200 OK (21ms)
+[wrangler:info] POST /v1/listings/l_f6ff69471aa74d3394aa/status 200 OK (18ms)
+[wrangler:info] GET /v1/listings/l_ebfb929c00ca4c8d9e13 200 OK (10ms)
+[wrangler:info] GET /v1/listings/l_d34a47d5614f44c69e06 200 OK (14ms)
+[wrangler:info] GET /v1/listings/l_a8ea9499ced340049e62 200 OK (15ms)
+[wrangler:info] GET /v1/listings/l_543bbb25e6fb499a90bf 200 OK (13ms)
+[wrangler:info] GET /v1/listings/l_08d8eafb76b6420f9ec8 200 OK (10ms)
+[wrangler:info] GET /v1/listings/l_62c08be45e7a4b6ea90f 200 OK (15ms)
+[wrangler:info] PUT /v1/favorites/l_ebfb929c00ca4c8d9e13 200 OK (17ms)
+[wrangler:info] PUT /v1/favorites/l_744a81d1ac464abd80fd 200 OK (17ms)
+[wrangler:info] PUT /v1/favorites/l_a0a63871b7df469590c0 200 OK (8ms)
+[wrangler:info] PUT /v1/favorites/l_d34a47d5614f44c69e06 200 OK (14ms)
+[wrangler:info] PUT /v1/favorites/l_744a81d1ac464abd80fd 200 OK (11ms)
+[wrangler:info] POST /v1/stores/s_6440b09fac87438086d8/follow 200 OK (12ms)
+[wrangler:info] POST /v1/saved-searches 200 OK (10ms)
+[wrangler:info] POST /v1/chats 200 OK (11ms)
+[wrangler:info] POST /v1/chats/c_8264d3ec92c247ad8cfc/messages 200 OK (23ms)
+[wrangler:info] POST /v1/chats/c_8264d3ec92c247ad8cfc/messages 200 OK (18ms)
+[wrangler:info] POST /v1/chats/c_8264d3ec92c247ad8cfc/messages 200 OK (19ms)
+[wrangler:info] POST /v1/listings/l_ebfb929c00ca4c8d9e13/offers 200 OK (72ms)
+[wrangler:info] POST /v1/reviews 200 OK (17ms)
+[wrangler:info] POST /v1/chats 200 OK (9ms)
+[wrangler:info] POST /v1/chats/c_17a3fc37859a4c3e8b51/messages 200 OK (12ms)
+[wrangler:info] POST /v1/chats 200 OK (16ms)
+[wrangler:info] POST /v1/chats/c_38d5ee5fa022431a9115/messages 200 OK (18ms)
+[wrangler:info] GET /v1/listings/l_543bbb25e6fb499a90bf 200 OK (16ms)
+[wrangler:info] GET /v1/listings/l_08d8eafb76b6420f9ec8 200 OK (21ms)
+[wrangler:info] GET /v1/listings/l_62c08be45e7a4b6ea90f 200 OK (7ms)
+[wrangler:info] GET /v1/listings/l_744a81d1ac464abd80fd 200 OK (21ms)
+[wrangler:info] GET /v1/listings/l_c06c5f95315f4cb18205 200 OK (9ms)
+[wrangler:info] GET /v1/listings/l_a44307af791f43e1abf5 200 OK (22ms)
+{"stores":["s_6440b09fac87438086d8","s_897c0bc8a2fd4acf8804"],"listings":["l_ebfb929c00ca4c8d9e13","l_d34a47d5614f44c69e06","l_a8ea9499ced340049e62","l_543bbb25e6fb499a90bf","l_08d8eafb76b6420f9ec8","l_62c08be45e7a4b6ea90f","l_744a81d1ac464abd80fd","l_c06c5f95315f4cb18205","l_a44307af791f43e1abf5","l_cbdbadd9d81840c29d58","l_a0a63871b7df469590c0","l_824e187f34aa4792a528","l_3386cf3db78a43cf9894","l_b8c39332a75041bf9278"],"compare":["l_ebfb929c00ca4c8d9e13","l_d34a47d5614f44c69e06","l_a8ea9499ced340049e62"]}
