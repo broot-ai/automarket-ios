@@ -36,6 +36,14 @@ struct HomeView: View {
                 Text(app.me?.name.map { "\($0.components(separatedBy: " ").first ?? $0)" } ?? "Найдём ваш автомобиль").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.7)
             }
             Spacer()
+            GlassIconButton(icon: "message.fill") { if app.isSignedIn { app.push(.chats(storeId: nil)) } else { app.showLogin = true } }
+                .overlay(alignment: .topTrailing) {
+                    if app.badges.messages > 0 {
+                        Text("\(min(app.badges.messages, 99))").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                            .frame(minWidth: 18, minHeight: 18).background(Theme.accent, in: .circle).offset(x: 4, y: -4)
+                    }
+                }
+                .accessibilityLabel("Сообщения")
             GlassIconButton(icon: "bell.fill") { if app.isSignedIn { app.push(.notifications) } else { app.showLogin = true } }
                 .overlay(alignment: .topTrailing) {
                     if app.badges.notifications > 0 { Circle().fill(Theme.danger).frame(width: 10, height: 10).offset(x: -6, y: 6) }

@@ -94,13 +94,16 @@ struct Avatar: View {
 
 // MARK: - Карточка автомобиля
 
-/// Карточка с плавным появлением и анимацией избранного
+/// Карточка: листание фото прямо в ленте, наклон фото по гироскопу, оценка цены, плавный «зум» в объявление
 struct AnimatedVehicleCard: View {
     enum Layout { case large, compact, grid, row }
     var car: ListingCard
     var layout: Layout = .large
     @Environment(AppState.self) private var app
+    @Environment(\.heroNamespace) private var hero
+    @Environment(Motion.self) private var motion
     @State private var appeared = false
+    @State private var page = 0
 
     var body: some View {
         Group {
@@ -109,39 +112,74 @@ struct AnimatedVehicleCard: View {
             default: tile
             }
         }
-        .scaleEffect(appeared ? 1 : 0.96)
+        .scaleEffect(appeared ? 1 : 0.95)
         .opacity(appeared ? 1 : 0)
-        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { appeared = true } }
-        .contextMenu { menu } preview: { AnimatedVehicleCard(car: car, layout: .large).frame(width: 320).environment(app) }
+        .offset(y: appeared ? 0 : 14)
+        .onAppear { withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { appeared = true } }
+        .contextMenu { menu } preview: { AnimatedVehicleCard(car: car, layout: .large).frame(width: 340).environment(app).environment(motion) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(car.title), \(car.year) год, \(Fmt.price(car.price)), пробег \(Fmt.km(car.mileage)), \(car.city)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open() }
     }
 
-    private var width: CGFloat? { layout == .compact ? 230 : nil }
+    private func open() { Haptics.tap(.light); app.push(.listing(car.id)) }
+    private var width: CGFloat? { layout == .compact ? 250 : nil }
+    private var photoHeight: CGFloat { layout == .large ? 240 : layout == .compact ? 170 : 150 }
+    private var gallery: [String?] { let p = car.photos ?? []; return p.isEmpty ? [car.cover] : p.map { Optional($0) } }
 
     private var tile: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topTrailing) {
-                VehiclePhoto(path: car.cover, title: car.title)
-                    .frame(height: layout == .large ? 210 : 150)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-                HStack(spacing: 6) {
-                    if car.isVip == true { Badge(text: "VIP", color: .purple, icon: "crown.fill") }
-                    else if car.isPromoted == true { Badge(text: "ТОП", icon: "flame.fill") }
-                    if let s = car.status, s == "sold" { Badge(text: "Продано", color: .gray) }
+            ZStack(alignment: .top) {
+                TabView(selection: $page) {
+                    ForEach(Array(gallery.enumerated()), id: \.offset) { i, url in
+                        TiltImage(path: url, title: car.title).tag(i)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(height: photoHeight)
+                .clipped()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
+                .matchedTransitionSourceIfAvailable(id: car.id, ns: hero)
+                LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .center).frame(height: photoHeight).allowsHitTesting(false)
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if car.isVip == true { Badge(text: "VIP", color: .purple, icon: "crown.fill") }
+                        else if car.isPromoted == true { Badge(text: "ТОП", icon: "flame.fill") }
+                        if let s = car.status, s == "sold" { Badge(text: "Продано", color: .gray) }
+                        PriceBadge(kind: car.priceBadge)
+                    }
                     Spacer()
                     FavoriteButton(id: car.id)
                 }
                 .padding(10)
+                if gallery.count > 1 {
+                    HStack(spacing: 4) {
+                        ForEach(0..<gallery.count, id: \.self) { i in
+                            Capsule().fill(.white.opacity(i == page ? 1 : 0.45)).frame(width: i == page ? 16 : 6, height: 6)
+                        }
+                    }
+                    .animation(.snappy, value: page)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(.black.opacity(0.25), in: .capsule)
+                    .frame(maxHeight: photoHeight - 10, alignment: .bottom)
+                    .allowsHitTesting(false)
+                }
             }
+            .frame(height: photoHeight)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(car.title).font(.headline).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text("\(String(car.year))").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text(String(car.year)).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
-                Text(Fmt.price(car.price)).font(.title3.bold()).foregroundStyle(Theme.accent)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Fmt.price(car.price)).font(.title3.bold()).foregroundStyle(Theme.accent)
+                    if let d = car.priceDrop, d > 0 {
+                        Label(Fmt.priceShort(d), systemImage: "arrow.down").font(.caption.weight(.bold)).foregroundStyle(Theme.success).labelStyle(.titleAndIcon)
+                    }
+                }
                 Text(specLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 6) {
                     Image(systemName: "mappin.and.ellipse").font(.caption2)
@@ -152,12 +190,14 @@ struct AnimatedVehicleCard: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
             .padding(12)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: open)
         }
         .frame(width: width)
         .background(.background.secondary)
-        .clipShape(.rect(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.07)))
-        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+        .clipShape(.rect(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom)))
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
     }
 
     private var row: some View {
@@ -166,7 +206,10 @@ struct AnimatedVehicleCard: View {
                 .frame(width: 118, height: 92).clipShape(.rect(cornerRadius: 16))
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(car.title), \(String(car.year))").font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(Fmt.price(car.price)).font(.headline).foregroundStyle(Theme.accent)
+                HStack(spacing: 6) {
+                    Text(Fmt.price(car.price)).font(.headline).foregroundStyle(Theme.accent)
+                    if let d = car.priceDrop, d > 0 { Image(systemName: "arrow.down").font(.caption.bold()).foregroundStyle(Theme.success) }
+                }
                 Text(specLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 4) { Text(car.city); Text("·"); SellerTag(seller: car.seller) }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -175,6 +218,8 @@ struct AnimatedVehicleCard: View {
         }
         .padding(10)
         .background(.background.secondary, in: .rect(cornerRadius: 20))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
     }
 
     private var specLine: String {
@@ -184,15 +229,59 @@ struct AnimatedVehicleCard: View {
     }
 
     @ViewBuilder private var menu: some View {
+        Button { open() } label: { Label("Открыть", systemImage: "arrow.up.right.square") }
         Button { Task { await app.toggleFavorite(car.id) } } label: {
             Label(app.favoriteIds.contains(car.id) ? "Убрать из избранного" : "В избранное", systemImage: "heart")
         }
         Button { app.toggleCompare(car.id) } label: {
             Label(app.compareIds.contains(car.id) ? "Убрать из сравнения" : "Сравнить", systemImage: "square.split.2x1")
         }
-        if let u = shareURL { ShareLink(item: u) { Label("Поделиться", systemImage: "square.and.arrow.up") } }
+        if let u = URL(string: "automarket://listing/\(car.id)") { ShareLink(item: u) { Label("Поделиться", systemImage: "square.and.arrow.up") } }
     }
-    private var shareURL: URL? { URL(string: "automarket://listing/\(car.id)") }
+}
+
+/// Оценка цены относительно похожих объявлений площадки
+struct PriceBadge: View {
+    var kind: String?
+    var body: some View {
+        switch kind {
+        case "great": Badge(text: "Отличная цена", color: Theme.success, icon: "checkmark.seal.fill")
+        case "good": Badge(text: "Хорошая цена", color: Color(red: 0.2, green: 0.6, blue: 0.4), icon: "hand.thumbsup.fill")
+        case "high": Badge(text: "Выше рынка", color: .gray, icon: "arrow.up.right")
+        default: EmptyView()
+        }
+    }
+}
+
+/// Фото, которое слегка смещается при наклоне телефона (параллакс по гироскопу)
+struct TiltImage: View {
+    var path: String?
+    var title: String
+    var strength: CGFloat = 10
+    @Environment(Motion.self) private var motion
+    var body: some View {
+        GeometryReader { g in
+            VehiclePhoto(path: path, title: title)
+                .frame(width: g.size.width + strength * 2, height: g.size.height + strength * 2)
+                .offset(x: -strength + motion.roll * strength, y: -strength + motion.pitch * strength)
+                .animation(.interactiveSpring(response: 0.25, dampingFraction: 0.9), value: motion.roll)
+        }
+        .clipped()
+    }
+}
+
+extension View {
+    @ViewBuilder func matchedTransitionSourceIfAvailable(id: String, ns: Namespace.ID?) -> some View {
+        if let ns { self.matchedTransitionSource(id: id, in: ns) } else { self }
+    }
+}
+
+private struct HeroNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+extension EnvironmentValues {
+    var heroNamespace: Namespace.ID? {
+        get { self[HeroNamespaceKey.self] }
+        set { self[HeroNamespaceKey.self] = newValue }
+    }
 }
 
 struct SellerTag: View {
@@ -387,8 +476,7 @@ struct CarCarousel: View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 14) {
                 ForEach(cars) { car in
-                    Button { onTap(car) } label: { AnimatedVehicleCard(car: car, layout: .compact) }
-                        .buttonStyle(PressableStyle())
+                    AnimatedVehicleCard(car: car, layout: .compact)
                 }
             }
             .scrollTargetLayout()
@@ -404,5 +492,12 @@ struct PressableStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// Плавный «зум» из карточки в страницу объявления (iOS 18+)
+    @ViewBuilder func zoomTransition(id: String, ns: Namespace.ID?) -> some View {
+        if let ns { self.navigationTransition(.zoom(sourceID: id, in: ns)) } else { self }
     }
 }

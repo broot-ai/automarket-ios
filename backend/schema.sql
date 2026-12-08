@@ -323,7 +323,7 @@ CREATE TABLE IF NOT EXISTS messages (
   id         TEXT PRIMARY KEY,
   chat_id    TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   sender_id  TEXT NOT NULL REFERENCES users(id),
-  kind       TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text','image','voice','listing','offer','system')),
+  kind       TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text','image','voice','listing','offer','system','viewing')),
   body       TEXT,
   media_url  TEXT,
   ref_id     TEXT,                              -- listing_id или offer_id
@@ -406,6 +406,13 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC);
+
+-- Настройки уведомлений пользователя (какие типы присылать)
+CREATE TABLE IF NOT EXISTS notification_prefs (
+  user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  prefs_json TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS push_tokens (
   token      TEXT PRIMARY KEY,

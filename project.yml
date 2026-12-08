@@ -22,6 +22,8 @@ targets:
       - path: App
         excludes:
           - "Info.plist"
+          - "*.entitlements"
+      - path: Shared
     dependencies:
       - target: AutomarketWidgets
         embed: true
@@ -33,6 +35,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Automarket.entitlements
         ENABLE_PREVIEWS: YES
     info:
       path: App/Info.plist
@@ -55,6 +58,22 @@ targets:
         NSLocationWhenInUseUsageDescription: Геолокация нужна, чтобы показать автомобили и магазины рядом с вами.
         NSMicrophoneUsageDescription: Микрофон нужен для голосовых сообщений продавцу.
         NSFaceIDUsageDescription: Face ID защищает вход в приложение и кабинет магазина.
+        NSSupportsLiveActivities: true
+        UIBackgroundModes:
+          - remote-notification
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: "automarket://sell"
+            UIApplicationShortcutItemTitle: Продать автомобиль
+            UIApplicationShortcutItemIconSymbolName: plus.circle.fill
+          - UIApplicationShortcutItemType: "automarket://catalog"
+            UIApplicationShortcutItemTitle: Поиск автомобиля
+            UIApplicationShortcutItemIconSymbolName: magnifyingglass
+          - UIApplicationShortcutItemType: "automarket://chats"
+            UIApplicationShortcutItemTitle: Сообщения
+            UIApplicationShortcutItemIconSymbolName: message.fill
+          - UIApplicationShortcutItemType: "automarket://favorites"
+            UIApplicationShortcutItemTitle: Избранное
+            UIApplicationShortcutItemIconSymbolName: heart.fill
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSUserActivityTypes:
@@ -70,12 +89,15 @@ targets:
       - path: AutomarketWidgets
         excludes:
           - "Info.plist"
+          - "*.entitlements"
+      - path: Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ru.automarket.app.widgets
         PRODUCT_NAME: AutomarketWidgets
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: AutomarketWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: AutomarketWidgets/AutomarketWidgets.entitlements
         SKIP_INSTALL: YES
     info:
       path: AutomarketWidgets/Info.plist

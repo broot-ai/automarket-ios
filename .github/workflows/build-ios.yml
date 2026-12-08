@@ -66,8 +66,10 @@ jobs:
             }
           APP_PATH="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/$APP.app"
           test -d "$APP_PATH"
-          # подпись-заглушка: Sideloadly переподпишет своим Apple ID
-          codesign --force --deep --sign - "$APP_PATH"
+          # подпись-заглушка с entitlements (App Group для виджетов): Sideloadly переподпишет своим Apple ID
+          for X in "$APP_PATH"/PlugIns/*.appex; do codesign --force --sign - --entitlements AutomarketWidgets/AutomarketWidgets.entitlements "$X"; done
+          codesign --force --sign - --entitlements App/Automarket.entitlements "$APP_PATH"
+          codesign -d --entitlements - "$APP_PATH" 2>/dev/null | head -20
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
           cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/$APP.ipa" Payload
@@ -145,6 +147,7 @@ jobs:
           xcrun simctl install "$DEV" "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/$APP.app"
           BID=ru.automarket.app
           xcrun simctl privacy "$DEV" grant location $BID || true
+          xcrun simctl privacy "$DEV" grant camera $BID || true
           COMPARE=$(node -e "const d=require('./demo-ids.json');console.log('('+d.compare.map(x=>'\"'+x+'\"').join(',')+')')")
           mkdir -p screens
           shot() {
@@ -174,6 +177,10 @@ jobs:
           shot 16-notifications notifications
           shot 17-my-listings mylistings
           shot 18-settings settings
+          shot 21-category category
+          shot 22-notification-settings notifsettings
+          shot 23-checklist checklist
+          shot 24-capture-mask capture 9
           xcrun simctl ui "$DEV" appearance light
           shot 19-home-light home 8
           shot 20-listing-light listing 10

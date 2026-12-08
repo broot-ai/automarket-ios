@@ -81,6 +81,7 @@ struct ChatView: View {
     @State private var photo: PhotosPickerItem?
     @State private var recorder = VoiceRecorder()
     @State private var showReport = false
+    @State private var showViewing = false
     @FocusState private var focused: Bool
 
     private var quickReplies: [String] {
@@ -126,11 +127,18 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu {
+                Button { showViewing = true } label: { Label("Назначить осмотр", systemImage: "calendar.badge.plus") }
+                if let l = thread?.chat.listing { Button { app.push(.checklist(l.id, "\(l.title), \(l.year)")) } label: { Label("Чек-лист осмотра", systemImage: "checklist") } }
+                Divider()
                 Button(role: .destructive) { showReport = true } label: { Label("Пожаловаться", systemImage: "exclamationmark.bubble") }
                 Button(role: .destructive) { Task { await block() } } label: { Label("Заблокировать", systemImage: "hand.raised") }
             } label: { Image(systemName: "ellipsis.circle") }
         }
         .sheet(isPresented: $showReport) { ReportSheet(targetType: "message", targetId: chatId).presentationDetents([.medium]) }
+        .sheet(isPresented: $showViewing) {
+            ViewingSheet(defaultAddress: thread?.chat.listing?.city ?? "") { at, address in Task { await sendViewing(at, address) } }
+                .presentationDetents([.medium, .large])
+        }
         .task {
             await load(full: true)
             while !Task.isCancelled {
@@ -185,6 +193,8 @@ struct ChatView: View {
                     Text(["pending": "Ждёт ответа", "accepted": "Принято ✓", "declined": "Отклонено", "withdrawn": "Отозвано", "expired": "Неактуально"][s] ?? s).font(.caption.weight(.semibold))
                 }
             }
+        case "viewing":
+            viewingCard(m)
         case "listing":
             Button { if let id = m.refId { app.push(.listing(id)) } } label: { Label("Открыть автомобиль", systemImage: "car.fill").font(.subheadline.weight(.semibold)) }
                 .buttonStyle(.plain)
@@ -246,6 +256,7 @@ struct ChatView: View {
         do {
             let t: ChatThread = try await API.shared.get("/v1/chats/\(chatId)/messages")
             thread = t
+            LiveActivities.syncOffers(chatId: chatId, messages: t.items)
             if t.items.map(\.id) != messages.map(\.id) || t.items.map(\.read) != messages.map(\.read) || t.items.map(\.offer) != messages.map(\.offer) {
                 withAnimation(.snappy) { messages = t.items }
             }
@@ -288,6 +299,41 @@ struct ChatView: View {
         do { let _: OK = try await API.shared.post("/v1/offers/\(offerId)/answer", ["answer": a]); Haptics.tap(.success); await load(full: false) }
         catch { self.error = error.localizedDescription }
     }
+    private struct ViewingData: Decodable { let at: Int; let address: String; let lat: Double?; let lng: Double? }
+    private func viewingData(_ m: Message) -> ViewingData? { m.body.flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode(ViewingData.self, from: $0) } }
+
+    @ViewBuilder private func viewingCard(_ m: Message) -> some View {
+        if let v = viewingData(m) {
+            let date = Date(timeIntervalSince1970: TimeInterval(v.at))
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Осмотр автомобиля", systemImage: "calendar.badge.clock").font(.caption.weight(.semibold))
+                Text(date.formatted(.dateTime.day().month(.wide).hour().minute().locale(Locale(identifier: "ru_RU")))).font(.title3.bold())
+                Text(v.address).font(.footnote)
+                if date > .now.addingTimeInterval(-3 * 3600), let l = thread?.chat.listing {
+                    Button {
+                        let ok = LiveActivities.startViewing(listingId: l.id, chatId: chatId, title: "\(l.title), \(l.year)", price: l.price, address: v.address,
+                                                             peer: thread?.chat.mySide == "buyer" ? l.seller.name : "Покупатель", at: date, lat: v.lat ?? l.lat, lng: v.lng ?? l.lng)
+                        Haptics.tap(ok ? .success : .warning)
+                        app.flash(ok ? "Осмотр в Dynamic Island и на экране блокировки" : "Включите Live Activities в настройках iPhone")
+                    } label: { Label(LiveActivities.hasViewing(chatId: chatId) ? "Обновить в Dynamic Island" : "В Dynamic Island", systemImage: "platter.filled.top.iphone") }
+                        .buttonStyle(.glass).controlSize(.small)
+                }
+            }
+        } else { Text("Приглашение на осмотр") }
+    }
+
+    private func sendViewing(_ at: Date, _ address: String) async {
+        do {
+            let _: IDResponse = try await API.shared.post("/v1/chats/\(chatId)/viewing", ["at": Int(at.timeIntervalSince1970), "address": address, "lat": thread?.chat.listing?.lat as Any, "lng": thread?.chat.listing?.lng as Any])
+            if let l = thread?.chat.listing {
+                LiveActivities.startViewing(listingId: l.id, chatId: chatId, title: "\(l.title), \(l.year)", price: l.price, address: address,
+                                            peer: thread?.chat.mySide == "buyer" ? l.seller.name : "Покупатель", at: at, lat: l.lat, lng: l.lng)
+            }
+            Haptics.tap(.success)
+            await load(full: false)
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func block() async {
         do { let _: OK = try await API.shared.post("/v1/chats/\(chatId)/block"); app.flash("Собеседник заблокирован"); await load(full: false) }
         catch { app.flash(error.localizedDescription) }
@@ -348,5 +394,36 @@ struct VoicePlayerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(playing ? "Пауза" : "Воспроизвести голосовое сообщение")
+    }
+}
+
+/// Шторка «Назначить осмотр»
+struct ViewingSheet: View {
+    var defaultAddress: String
+    var onSend: (Date, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var date = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: .now.addingTimeInterval(86400)) ?? .now
+    @State private var address = ""
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section { DatePicker("Когда", selection: $date, in: Date.now..., displayedComponents: [.date, .hourAndMinute]).environment(\.locale, Locale(identifier: "ru_RU")) }
+                Section("Где") { TextField("Адрес или место встречи", text: $address) }
+                Section {
+                    Label("Таймер до встречи появится в Dynamic Island и на экране блокировки", systemImage: "platter.filled.top.iphone")
+                    Label("За час до осмотра придёт напоминание", systemImage: "bell")
+                    Label("Чек-лист осмотра будет под рукой", systemImage: "checklist")
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+            }
+            .navigationTitle("Назначить осмотр").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Отправить") { onSend(date, address); dismiss() }.disabled(address.trimmingCharacters(in: .whitespaces).count < 3)
+                }
+            }
+            .onAppear { if address.isEmpty { address = defaultAddress } }
+        }
     }
 }

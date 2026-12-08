@@ -2,22 +2,30 @@ import SwiftUI
 
 @main
 struct AutomarketApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var app = AppState()
+    @State private var motion = Motion()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(app)
+                .environment(motion)
                 .tint(Theme.accent)
-                .task { await app.start() }
+                .task {
+                    await app.start()
+                    motion.start()
+                    if let p = QuickActions.pending, let u = URL(string: p) { QuickActions.pending = nil; app.open(u) }
+                }
                 .onOpenURL { app.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: .amOpenURL)) { n in if let u = n.object as? URL { app.open(u) } }
                 .onContinueUserActivity("ru.automarket.app.listing") { act in
                     if let id = act.userInfo?["id"] as? String { app.push(.listing(id), in: .home) }
                 }
                 .onChange(of: scenePhase) { _, p in
-                    if p == .active { Task { await app.refreshBadges() } }
+                    if p == .active { Task { await app.refreshBadges() }; motion.start() }
+                    if p == .background { motion.stop(); WidgetBridge.publish(app) }
                     // Face ID: блокируем при уходе в фон
                     if p == .background && AppSettings.faceIDLock && app.isSignedIn { app.phase = .locked }
                 }
@@ -110,6 +118,7 @@ struct MainTabView: View {
 struct TabRoot: View {
     let tab: AppTab
     @Environment(AppState.self) private var app
+    @Namespace private var hero
 
     var body: some View {
         NavigationStack(path: app.path(tab)) {
@@ -124,6 +133,7 @@ struct TabRoot: View {
             }
             .withRoutes()
         }
+        .environment(\.heroNamespace, hero)
     }
 }
 
@@ -172,8 +182,46 @@ struct GlassTabBar: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .contextMenu { quickMenu(tab) }
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Быстрые команды по долгому нажатию на кнопку меню
+    @ViewBuilder private func quickMenu(_ tab: AppTab) -> some View {
+        switch tab {
+        case .home:
+            Button { go(.home, []) } label: { Label("Наверх ленты", systemImage: "arrow.up.to.line") }
+            Button { go(.home, [.map(SearchFilter())]) } label: { Label("Автомобили на карте", systemImage: "map") }
+            Button { go(.home, [.notifications]) } label: { Label("Уведомления", systemImage: "bell") }
+        case .catalog:
+            Button { var f = SearchFilter(); f.sort = "fresh"; go(.catalog, [.catalog(f)]) } label: { Label("Свежие объявления", systemImage: "sparkles") }
+            Button { var f = SearchFilter(); f.verifiedOnly = true; go(.catalog, [.catalog(f)]) } label: { Label("Только проверенные", systemImage: "checkmark.seal") }
+            Button { var f = SearchFilter(); f.engines = ["electric", "hybrid"]; go(.catalog, [.catalog(f)]) } label: { Label("Электро и гибриды", systemImage: "bolt.car") }
+            ForEach(UserDefaults.standard.stringArray(forKey: "am_search_history")?.prefix(3).map { $0 } ?? [], id: \.self) { q in
+                Button { var f = SearchFilter(); f.query = q; go(.catalog, [.catalog(f)]) } label: { Label(q, systemImage: "clock.arrow.circlepath") }
+            }
+        case .sell:
+            Button { go(.sell, []) } label: { Label(SellDraft.load().isEmpty ? "Новое объявление" : "Продолжить черновик", systemImage: "square.and.pencil") }
+            Button { UserDefaults.standard.set(true, forKey: "am_open_capture"); go(.sell, []) } label: { Label("Снять авто по шаблону", systemImage: "camera.viewfinder") }
+            Button { go(.profile, [.myListings]) } label: { Label("Мои объявления", systemImage: "car.2") }
+            if let s = app.activeStore { Button { go(.profile, [.dashboard(s.id)]) } label: { Label("Кабинет «\(s.name)»", systemImage: "storefront") } }
+        case .favorites:
+            Button { go(.favorites, [.compare]) } label: { Label("Сравнение (\(app.compareIds.count))", systemImage: "square.split.2x1") }
+            Button { go(.favorites, [.history]) } label: { Label("История просмотров", systemImage: "clock") }
+        case .profile:
+            Button { go(.profile, [.chats(storeId: nil)]) } label: { Label("Сообщения", systemImage: "message") }
+            Button { go(.profile, [.notifications]) } label: { Label("Уведомления", systemImage: "bell") }
+            ForEach(app.me?.stores ?? []) { s in
+                Button { app.selectStore(s.id); go(.profile, [.dashboard(s.id)]) } label: { Label(s.name, systemImage: "storefront") }
+            }
+            Button { go(.profile, [.notificationSettings]) } label: { Label("Настройки уведомлений", systemImage: "bell.badge") }
+        }
+    }
+    private func go(_ t: AppTab, _ path: [Route]) {
+        Haptics.tap(.medium)
+        app.paths[t] = path
+        withAnimation(.snappy) { app.tab = t }
     }
 
     /// «Продать» — выделенная, но в той же стеклянной системе
@@ -216,6 +264,8 @@ extension View {
             case .createStore: CreateStoreView()
             case .history: HistoryView()
             case .editListing(let id): EditListingView(id: id)
+            case .notificationSettings: NotificationSettingsView()
+            case .checklist(let id, let title): InspectionChecklistView(listingId: id, title: title)
             }
         }
     }
@@ -224,4 +274,37 @@ extension View {
 /// Нижний отступ под стеклянное меню
 extension View {
     func tabBarInset() -> some View { safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) } }
+}
+
+// MARK: - Быстрые действия с иконки, push-токен
+
+enum QuickActions { static var pending: String? }
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { QuickActions.pending = item.type }
+        let c = UISceneConfiguration(name: nil, sessionRole: session.role)
+        c.delegateClass = SceneDelegate.self
+        return c
+    }
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        let hex = token.map { String(format: "%02x", $0) }.joined()
+        Task { let _: OK? = try? await API.shared.post("/v1/me/push-token", ["token": hex], idem: false) }
+    }
+}
+
+final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        if let u = URL(string: shortcutItem.type) { NotificationCenter.default.post(name: .amOpenURL, object: u) }
+        completionHandler(true)
+    }
+}
+
+/// Свайп «назад» работает и на экранах со своей шапкой (где системная панель скрыта)
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
 }

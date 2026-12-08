@@ -118,7 +118,7 @@ struct MapSearchView: View {
     @ViewBuilder private var card: some View {
         if let c = selected {
             VStack(spacing: 10) {
-                Button { app.push(.listing(c.id)) } label: { AnimatedVehicleCard(car: c, layout: .row) }.buttonStyle(.plain)
+                AnimatedVehicleCard(car: c, layout: .row)
                 HStack(spacing: 10) {
                     GlassButton(title: "Подробнее", icon: "info.circle", style: .prominent) { app.push(.listing(c.id)) }
                     if let co = c.coordinate { GlassButton(title: "Маршрут", icon: "arrow.triangle.turn.up.right.diamond.fill") { route(to: co, name: c.title) } }

@@ -13,6 +13,9 @@ struct ListingDetailView: View {
     @State private var galleryIndex = 0
     @State private var fullscreen = false
     @State private var busy = false
+    @State private var info: InfoItem?
+    @State private var scrollY: CGFloat = 0
+    @Environment(\.heroNamespace) private var hero
 
     var body: some View {
         LoadableView(state: state, retry: { Task { await load() } }) {
@@ -26,6 +29,8 @@ struct ListingDetailView: View {
         }
         .appBackground()
         .navigationBarTitleDisplayMode(.inline)
+        .zoomTransition(id: id, ns: hero)
+        .sheet(item: $info) { InfoSheet(item: $0) }
         .task { await load() }
         .userActivity("ru.automarket.app.listing", isActive: state.value != nil) { act in
             guard let l = state.value else { return }
@@ -42,8 +47,13 @@ struct ListingDetailView: View {
     private func detail(_ l: ListingDetail) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                PremiumVehicleGallery(photos: l.photos ?? [], videos: l.videos ?? [], title: l.title, index: $galleryIndex) { fullscreen = true }
+                // фото «растворяется» в фоне страницы и растягивается при оттягивании вниз
+                PremiumVehicleGallery(photos: l.photos ?? [], videos: l.videos ?? [], title: l.title, index: $galleryIndex, extra: max(0, -scrollY)) { fullscreen = true }
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.62), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .opacity(1 - min(0.6, max(0, scrollY) / 500))
+                    .padding(.bottom, -56)
                 header(l)
+                buyerTools(l)
                 if l.canManage == true { ownerPanel(l) }
                 specs(l)
                 if let d = l.description, !d.isEmpty { textBlock("Описание продавца", d) }
@@ -64,6 +74,7 @@ struct ListingDetailView: View {
             .padding(.bottom, 110)
         }
         .ignoresSafeArea(edges: .top)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scrollY = y }
         .safeAreaInset(edge: .bottom) { if l.canManage != true && l.status == "active" { contactBar(l) } }
         .toolbar { toolbar(l) }
         .sheet(isPresented: $showOffer) { OfferSheet(listing: l).presentationDetents([.medium]) }
@@ -101,7 +112,13 @@ struct ListingDetailView: View {
             Text("\(l.title)\(l.generation.map { " \($0)" } ?? "")").font(.title.bold())
             Text([String(l.year), l.trim].compactMap { $0 }.joined(separator: " · ")).font(.headline).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline) {
-                Text(Fmt.price(l.price)).font(.system(size: 32, weight: .heavy)).foregroundStyle(Theme.accent).contentTransition(.numericText())
+                Button { info = priceInfo(l) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(Fmt.price(l.price)).font(.system(size: 32, weight: .heavy)).foregroundStyle(Theme.accent).contentTransition(.numericText())
+                        Image(systemName: "info.circle").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
                 if let ph = l.priceHistory, ph.count > 1, let first = ph.first?.price, first != l.price {
                     let diff = l.price - first
                     Label(Fmt.price(abs(diff)), systemImage: diff < 0 ? "arrow.down.right" : "arrow.up.right")
@@ -135,6 +152,7 @@ struct ListingDetailView: View {
             Text("Характеристики").font(.title3.bold())
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(items.filter { $0.2 != nil && $0.2 != "" && $0.2 != "—" }, id: \.1) { i in
+                    Button { info = specInfo(l, i.0, i.1, i.2 ?? "") } label: {
                     HStack(spacing: 10) {
                         Image(systemName: i.0 == "engine" ? "engine.combustion.fill" : i.0).foregroundStyle(Theme.accent).frame(width: 22)
                         VStack(alignment: .leading, spacing: 1) {
@@ -143,8 +161,10 @@ struct ListingDetailView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(12).glassCard(16)
+                    .padding(12).glassCard(16, interactive: true)
                     .accessibilityElement(children: .combine)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -278,7 +298,7 @@ struct ListingDetailView: View {
 
     private func sellerCard(_ l: ListingDetail) -> some View {
         Button {
-            if l.seller.isStore { app.push(.store(l.seller.id)) }
+            info = sellerInfo(l)
         } label: {
             HStack(spacing: 14) {
                 Avatar(path: l.seller.avatar, name: l.seller.name, size: 56, isStore: l.seller.isStore)
@@ -299,9 +319,9 @@ struct ListingDetailView: View {
                     }
                 }
                 Spacer()
-                if l.seller.isStore { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
+                Image(systemName: "chevron.up").foregroundStyle(.tertiary)
             }
-            .padding(16).glassCard(22, interactive: l.seller.isStore)
+            .padding(16).glassCard(22, interactive: true)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 20)
@@ -366,6 +386,73 @@ struct ListingDetailView: View {
         .padding(.horizontal, 16).padding(.bottom, 6)
     }
 
+    /// Инструменты покупателя: чек-лист осмотра, сравнение, маршрут
+    private func buyerTools(_ l: ListingDetail) -> some View {
+        let done = Checklist.load(l.id).count
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                tool("checklist", "Чек-лист осмотра", done > 0 ? "\(done) из \(Checklist.items.count)" : "14 пунктов") { app.push(.checklist(l.id, "\(l.title), \(l.year)")) }
+                tool("square.split.2x1", app.compareIds.contains(l.id) ? "В сравнении" : "Сравнить", "\(app.compareIds.count) авто") { app.toggleCompare(l.id) }
+                if let lat = l.lat, let lng = l.lng {
+                    tool("map.fill", "Маршрут", l.city) { if let u = URL(string: "maps://?daddr=\(lat),\(lng)") { openURL(u) } }
+                }
+                tool("doc.text.magnifyingglass", "Про VIN", l.vin == nil ? "не указан" : "проверка") { info = vinInfo(l) }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+    private func tool(_ icon: String, _ title: String, _ sub: String, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(.light); action() } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: icon).font(.title3).foregroundStyle(Theme.accent)
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(width: 128, alignment: .leading).padding(12).glassCard(18, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Шторки с подробностями
+
+    private func specInfo(_ l: ListingDetail, _ icon: String, _ title: String, _ value: String) -> InfoItem {
+        let key: (String, String?) = {
+            switch title {
+            case "Коробка": return ("transmission", l.transmission)
+            case "Привод": return ("drive", l.drive)
+            case "Двигатель": return ("engine", l.engineType)
+            case "Мощность": return ("power", nil)
+            case "0–100 км/ч": return ("acceleration", nil)
+            case "Расход": return ("fuel", nil)
+            default: return ("other", nil)
+            }
+        }()
+        return InfoItem(icon: icon == "engine" ? "engine.combustion.fill" : icon, title: title, value: value, text: SpecExplain.text(key.0, key.1))
+    }
+    private func priceInfo(_ l: ListingDetail) -> InfoItem {
+        var rows: [(String, String)] = [("Цена сейчас", Fmt.price(l.price))]
+        if let first = l.priceHistory?.first, first.price != l.price { rows.append(("Первая цена", Fmt.price(first.price))); rows.append(("Изменение", (l.price < first.price ? "−" : "+") + Fmt.price(abs(l.price - first.price)))) }
+        if let m = l.market { rows += [("Средняя по рынку", Fmt.price(m.avg)), ("Диапазон", "\(Fmt.priceShort(m.min)) – \(Fmt.priceShort(m.max))"), ("Похожих объявлений", "\(m.count)")] }
+        rows.append(("Изменений цены", "\(max(0, (l.priceHistory?.count ?? 1) - 1))"))
+        let text = l.market == nil ? "Похожих объявлений этой модели пока мало, чтобы оценить цену. Сравните с другими площадками." : "Сравнение с активными объявлениями той же модели ±1 год на площадке. Оценка не учитывает состояние и комплектацию — проверяйте на осмотре."
+        return InfoItem(icon: "rublesign.circle.fill", title: "Цена и рынок", value: Fmt.price(l.price), text: text, rows: rows, actionTitle: "Предложить свою цену") { if app.isSignedIn { showOffer = true } else { app.showLogin = true } }
+    }
+    private func sellerInfo(_ l: ListingDetail) -> InfoItem {
+        var rows: [(String, String)] = [("Тип", l.seller.isStore ? Dict.kindLabel(l.seller.kind) : "Частный продавец"), ("Проверка документов", l.seller.verified == true ? "Пройдена ✓" : "Не проходил")]
+        if let r = l.sellerReviews, r.count > 0 { rows.append(("Рейтинг", String(format: "%.1f из 5 · %d отз.", r.avg ?? 0, r.count))) }
+        let text = l.seller.isStore
+            ? "Автомобиль продаёт магазин. Вы общаетесь с командой магазина, а за сделку отвечает магазин, а не отдельный сотрудник."
+            : "Автомобиль продаёт частное лицо. Попросите показать документы и проверьте, что продавец — собственник."
+        return InfoItem(icon: l.seller.isStore ? "storefront.fill" : "person.fill", title: "Продавец", value: l.seller.name, text: text, rows: rows,
+                        actionTitle: l.seller.isStore ? "Открыть витрину магазина" : nil) { app.push(.store(l.seller.id)) }
+    }
+    private func vinInfo(_ l: ListingDetail) -> InfoItem {
+        var rows: [(String, String)] = []
+        if let v = l.vin { rows.append(("VIN", v)); if let r = VIN.region(v) { rows.append(("Регион сборки", r)) } }
+        return InfoItem(icon: "doc.text.magnifyingglass", title: "VIN и история", value: l.vin == nil ? "Не указан" : nil,
+                        text: "VIN — уникальный номер кузова. По нему проверяют залоги, розыск, ограничения и ДТП. Платная проверка по базам на площадке пока не подключена — используйте Госавтоинспекцию и реестр залогов ФНП. Полный VIN продавец покажет на осмотре.", rows: rows)
+    }
+
     // MARK: - Действия
 
     private func load() async {
@@ -407,6 +494,7 @@ struct PremiumVehicleGallery: View {
     var videos: [Video]
     var title: String
     @Binding var index: Int
+    var extra: CGFloat = 0
     var onOpen: () -> Void
     @State private var showVideo: Video?
 
@@ -417,7 +505,7 @@ struct PremiumVehicleGallery: View {
             } else {
                 TabView(selection: $index) {
                     ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
-                        RemoteImage(url: API.shared.media(p.url)) { PhotoPlaceholder(title: title) }
+                        TiltImage(path: p.url, title: title, strength: 14)
                             .tag(i)
                             .contentShape(Rectangle())
                             .onTapGesture { onOpen() }
@@ -441,8 +529,10 @@ struct PremiumVehicleGallery: View {
                 }
             }
             .padding(14)
+            .padding(.bottom, 56)
         }
-        .frame(height: 360)
+        .frame(height: 420 + extra)
+        .offset(y: -extra)
         .clipped()
         .sheet(item: $showVideo) { v in
             if let u = API.shared.media(v.url) { VideoPlayer(player: AVPlayer(url: u)).ignoresSafeArea() }
@@ -521,6 +611,7 @@ struct OfferSheet: View {
         do {
             struct R: Decodable { let id: String; let chatId: String }
             let r: R = try await API.shared.post("/v1/listings/\(listing.id)/offers", ["amount": amount ?? 0, "comment": comment.isEmpty ? nil : comment])
+            LiveActivities.startOffer(offerId: r.id, chatId: r.chatId, title: "\(listing.title), \(listing.year)", listingPrice: listing.price, amount: amount ?? 0)
             Haptics.tap(.success)
             dismiss()
             app.flash("Предложение отправлено продавцу")

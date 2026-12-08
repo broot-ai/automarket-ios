@@ -78,6 +78,7 @@ struct SellWizard: View {
         .safeAreaInset(edge: .bottom) { nav }
         .onChange(of: d) { _, v in var c = v; c.updatedAt = .now; c.save() }
         .sheet(isPresented: $showPreview) { PreviewSheet(d: d) }
+        .onAppear { if UserDefaults.standard.bool(forKey: "am_open_capture") { d.step = 8 } }
         .onAppear { if d.isEmpty, d.storeId == nil, let s = app.activeStoreId, app.me?.stores.contains(where: { $0.id == s }) == true { d.storeId = s } }
     }
 
@@ -486,8 +487,23 @@ private struct PhotosStep: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var loading = false
     @State private var showCamera = false
+    @State private var showCapture = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Button { showCapture = true } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "camera.viewfinder").font(.system(size: 30)).foregroundStyle(.white)
+                        .frame(width: 56, height: 56).background(Theme.accentGradient, in: .rect(cornerRadius: 16))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Снять по шаблону").font(.headline)
+                        Text("9 ракурсов: спереди, сзади, бока, салон. Машина встаёт ровно в рамку, телефон проверит, что она в кадре").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                }
+                .padding(14).glassEffect(.regular.tint(Theme.accent.opacity(0.18)).interactive(), in: .rect(cornerRadius: 22))
+            }
+            .buttonStyle(.plain)
             Text("Первое фото — главное. Удерживайте фото, чтобы сделать главным, переставить или удалить.").font(.subheadline).foregroundStyle(.secondary)
             HStack(spacing: 10) {
                 PhotosPicker(selection: $picks, maxSelectionCount: max(1, 30 - d.photos.count), matching: .images) {
@@ -521,6 +537,10 @@ private struct PhotosStep: View {
             Text("\(d.photos.count) из 30 фото").font(.caption).foregroundStyle(.secondary)
         }
         .onChange(of: picks) { _, items in Task { await add(items) } }
+        .fullScreenCover(isPresented: $showCapture) {
+            CarCaptureView { new in withAnimation { d.photos.append(contentsOf: new) } }
+        }
+        .onAppear { if UserDefaults.standard.bool(forKey: "am_open_capture") { UserDefaults.standard.set(false, forKey: "am_open_capture"); showCapture = true } }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in if let p = DraftPhoto.make(from: data) { d.photos.append(p) } }.ignoresSafeArea()
         }

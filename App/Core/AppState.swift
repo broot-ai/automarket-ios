@@ -26,6 +26,8 @@ enum Route: Hashable {
     case createStore
     case history
     case editListing(String)
+    case notificationSettings
+    case checklist(String, String)
 }
 
 @MainActor
@@ -111,8 +113,9 @@ final class AppState {
 
     @MainActor
     func refreshBadges() async {
-        guard me != nil, let b: Badges = try? await API.shared.get("/v1/badges") else { return }
+        guard me != nil, let b: Badges = try? await API.shared.get("/v1/badges") else { WidgetBridge.publish(self); return }
         badges = b
+        WidgetBridge.publish(self)
     }
 
     @MainActor
@@ -202,6 +205,7 @@ final class AppState {
             paths[.catalog] = f.query.isEmpty ? [] : [.catalog(f)]
         case "invite": if let arg { Task { await acceptInvite(arg) } }
         case "chat": if let arg { push(.chat(arg), in: .profile) }
+        case "chats": tab = .profile; paths[.profile] = [.chats(storeId: nil)]
         default: break
         }
     }
@@ -239,6 +243,10 @@ final class AppState {
         case "chats": tab = .profile; paths[.profile] = [.chats(storeId: nil)]
         case "notifications": tab = .profile; paths[.profile] = [.notifications]
         case "settings": tab = .profile; paths[.profile] = [.settings]
+        case "notifsettings": tab = .profile; paths[.profile] = [.notificationSettings]
+        case "category": var f = SearchFilter(); f.bodies = ["crossover"]; tab = .home; paths[.home] = [.catalog(f)]
+        case "capture": UserDefaults.standard.set(true, forKey: "am_open_capture"); tab = .sell
+        case "checklist": tab = .home; paths[.home] = [.checklist("demo", "Toyota Camry, 2021")]
         case "mylistings": tab = .profile; paths[.profile] = [.myListings]
         default: tab = .home
         }

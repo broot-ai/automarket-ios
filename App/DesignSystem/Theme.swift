@@ -5,8 +5,8 @@ import CoreHaptics
 // MARK: - Цвета и типографика
 
 enum Theme {
-    static let accent = Color(red: 1.0, green: 0.416, blue: 0.102)          // фирменный оранжевый
-    static let accentDeep = Color(red: 0.86, green: 0.27, blue: 0.05)
+    static let accent = Color(red: 0.93, green: 0.16, blue: 0.20)           // фирменный красный (как свет на иконке)
+    static let accentDeep = Color(red: 0.60, green: 0.05, blue: 0.09)
     static let graphite = Color(red: 0.043, green: 0.047, blue: 0.059)
     static let success = Color(red: 0.19, green: 0.82, blue: 0.35)
     static let warning = Color(red: 1.0, green: 0.78, blue: 0.2)
@@ -26,7 +26,7 @@ struct AppBackground: View {
         ZStack {
             (scheme == .dark ? Theme.graphite : Color(uiColor: .systemGroupedBackground))
             RadialGradient(colors: [Theme.accent.opacity(scheme == .dark ? 0.18 : 0.10), .clear], center: .topTrailing, startRadius: 10, endRadius: 520)
-            RadialGradient(colors: [Color.blue.opacity(scheme == .dark ? 0.10 : 0.05), .clear], center: .bottomLeading, startRadius: 10, endRadius: 600)
+            RadialGradient(colors: [Color(white: 1).opacity(scheme == .dark ? 0.04 : 0.0), .clear], center: .bottomLeading, startRadius: 10, endRadius: 600)
         }
         .ignoresSafeArea()
     }

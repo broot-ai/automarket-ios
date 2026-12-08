@@ -60,7 +60,7 @@ struct FavoritesView: View {
             LazyVStack(spacing: 12) {
                 ForEach(list) { c in
                     VStack(alignment: .leading, spacing: 4) {
-                        Button { app.push(.listing(c.id)) } label: { AnimatedVehicleCard(car: c, layout: .row) }.buttonStyle(PressableStyle())
+                        AnimatedVehicleCard(car: c, layout: .row))
                         if let was = c.priceAtAdd, was != c.price {
                             Label(was > c.price ? "Цена снизилась на \(Fmt.price(was - c.price))" : "Цена выросла на \(Fmt.price(c.price - was))",
                                   systemImage: was > c.price ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
@@ -117,7 +117,7 @@ struct FavoritesView: View {
             EmptyStateView(icon: "clock", title: "История пуста", message: "Здесь появятся автомобили, которые вы смотрели.")
         } else {
             LazyVStack(spacing: 10) {
-                ForEach(history) { c in Button { app.push(.listing(c.id)) } label: { AnimatedVehicleCard(car: c, layout: .row) }.buttonStyle(PressableStyle()) }
+                ForEach(history) { c in AnimatedVehicleCard(car: c, layout: .row)) }
                 Button("Очистить историю", role: .destructive) {
                     Task { let _: OK? = try? await API.shared.delete("/v1/history"); history = [] }
                 }
@@ -177,7 +177,7 @@ struct HistoryView: View {
         ScrollView {
             LazyVStack(spacing: 10) {
                 if items.isEmpty { EmptyStateView(icon: "clock", title: "История пуста", message: "Здесь появятся автомобили, которые вы смотрели.") }
-                ForEach(items) { c in Button { app.push(.listing(c.id)) } label: { AnimatedVehicleCard(car: c, layout: .row) }.buttonStyle(PressableStyle()) }
+                ForEach(items) { c in AnimatedVehicleCard(car: c, layout: .row)) }
             }
             .padding(20)
         }

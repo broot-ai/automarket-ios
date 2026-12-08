@@ -104,6 +104,7 @@ struct ProfileView: View {
             group {
                 item("Сообщения", "message.fill", badge: app.badges.messages) { app.push(.chats(storeId: nil)) }
                 item("Уведомления", "bell.fill", badge: app.badges.notifications) { app.push(.notifications) }
+                item("Настройки уведомлений", "bell.badge.fill") { app.push(.notificationSettings) }
                 item("Мои объявления", "car.2.fill") { app.push(.myListings) }
                 item("Избранное и поиски", "heart.fill") { app.tab = .favorites }
                 item("История просмотров", "clock.fill") { app.push(.history) }
@@ -175,18 +176,15 @@ struct MyListingsView: View {
                     }
                     LazyVStack(spacing: 10) {
                         ForEach(items) { c in
-                            Button { app.push(.listing(c.id)) } label: {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    AnimatedVehicleCard(car: c, layout: .row)
-                                    HStack(spacing: 16) {
-                                        Label("\(c.views ?? 0)", systemImage: "eye")
-                                        Label("\(c.contacts ?? 0)", systemImage: "phone")
-                                        Label("\(c.favorites ?? 0)", systemImage: "heart")
-                                    }
-                                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
+                            VStack(alignment: .leading, spacing: 8) {
+                                AnimatedVehicleCard(car: c, layout: .row)
+                                HStack(spacing: 16) {
+                                    Label("\(c.views ?? 0)", systemImage: "eye")
+                                    Label("\(c.contacts ?? 0)", systemImage: "phone")
+                                    Label("\(c.favorites ?? 0)", systemImage: "heart")
                                 }
+                                .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
                             }
-                            .buttonStyle(PressableStyle())
                         }
                     }
                     .padding(.horizontal, 20)
@@ -339,6 +337,9 @@ struct SettingsView: View {
                     TextField("О себе", text: $about, axis: .vertical).lineLimit(2...5)
                     Button("Сохранить") { Task { await save() } }
                 }
+            }
+            Section {
+                Button { app.push(.notificationSettings) } label: { Label("Уведомления и Dynamic Island", systemImage: "bell.badge") }
             }
             Section("Безопасность") {
                 Toggle(isOn: $faceID) { Label("Вход по Face ID", systemImage: "faceid") }

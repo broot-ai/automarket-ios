@@ -194,7 +194,11 @@ const LISTING_SELECT = `
          b.name AS brand, m.name AS model, g.name AS generation,
          s.name AS store_name, s.slug AS store_slug, s.logo_url AS store_logo, s.verification AS store_verification, s.rating AS store_rating, s.kind AS store_kind,
          up.name AS seller_name, up.avatar_url AS seller_avatar, au.identity_verified AS seller_verified, au.phone_verified AS seller_phone_verified,
-         (SELECT url FROM listing_photos ph WHERE ph.listing_id=l.id ORDER BY ph.is_main DESC, ph.position LIMIT 1) AS cover
+         (SELECT url FROM listing_photos ph WHERE ph.listing_id=l.id ORDER BY ph.is_main DESC, ph.position LIMIT 1) AS cover,
+         (SELECT group_concat(url, '|') FROM (SELECT url FROM listing_photos ph2 WHERE ph2.listing_id=l.id ORDER BY ph2.is_main DESC, ph2.position LIMIT 6)) AS photo_list,
+         (SELECT price FROM price_history p0 WHERE p0.listing_id=l.id ORDER BY p0.created_at, p0.id LIMIT 1) AS first_price,
+         (SELECT CAST(AVG(l2.price) AS INTEGER) FROM listings l2 JOIN vehicles v2 ON v2.id=l2.vehicle_id WHERE l2.status='active' AND v2.model_id=v.model_id AND ABS(v2.year-v.year)<=1 AND l2.id<>l.id) AS market_avg,
+         (SELECT COUNT(*) FROM listings l3 JOIN vehicles v3 ON v3.id=l3.vehicle_id WHERE l3.status='active' AND v3.model_id=v.model_id AND ABS(v3.year-v.year)<=1 AND l3.id<>l.id) AS market_n
   FROM listings l
   JOIN vehicles v ON v.id = l.vehicle_id
   JOIN vehicle_brands b ON b.id = v.brand_id
@@ -214,6 +218,10 @@ function listingCard(r, base) {
     engine_type: r.engine_type, engine_volume: r.engine_volume, power_hp: r.power_hp,
     transmission: r.transmission, drive: r.drive, body_type: r.body_type, color: r.color,
     cover: media(base, r.cover), status: r.status, seller,
+    photos: (r.photo_list || '').split('|').filter(Boolean).map((u) => media(base, u)),
+    price_drop: r.first_price && r.first_price > r.price ? r.first_price - r.price : null,
+    // оценка цены — только если на площадке есть минимум 3 похожих объявления
+    price_badge: r.market_n >= 3 && r.market_avg ? (r.price <= r.market_avg * 0.88 ? 'great' : r.price <= r.market_avg * 0.97 ? 'good' : r.price >= r.market_avg * 1.15 ? 'high' : 'fair') : null,
     is_promoted: (r.promoted_until || 0) > now(), is_vip: (r.vip_until || 0) > now(),
     lat: r.lat, lng: r.lng, created_at: r.created_at, published_at: r.published_at,
   };
@@ -1174,7 +1182,7 @@ route('GET', '/v1/chats', async ({ env, req, url }) => {
         id: c.id, listing_id: c.listing_id, title: c.brand ? `${c.brand} ${c.model}, ${c.year}` : 'Объявление удалено', price: c.price,
         cover: media(url.origin, c.cover), peer_name: iAmBuyer ? (c.store_name || c.seller_name) : c.buyer_name,
         peer_avatar: iAmBuyer && c.store_logo ? media(url.origin, c.store_logo) : null, is_store: !!c.store_id && iAmBuyer,
-        last_text: c.last_kind === 'text' ? c.last_text : ({ image: '📷 Фото', voice: '🎤 Голосовое', listing: '🚗 Автомобиль', offer: '💰 Предложение цены', system: c.last_text }[c.last_kind] || ''),
+        last_text: c.last_kind === 'text' ? c.last_text : ({ image: '📷 Фото', voice: '🎤 Голосовое', listing: '🚗 Автомобиль', offer: '💰 Предложение цены', viewing: '📅 Приглашение на осмотр', system: c.last_text }[c.last_kind] || ''),
         last_message_at: c.last_message_at, unread: c.unread, role: iAmBuyer ? 'buyer' : 'seller',
       };
     }),
@@ -1211,6 +1219,22 @@ route('POST', '/v1/chats/:id/messages', async ({ env, req, params }) => {
   await notifyChat(env, c, u, kind === 'text' ? body : 'Новое вложение');
   return { id, created_at: ts };
 });
+// Запись на осмотр: сообщение-приглашение с датой и местом
+route('POST', '/v1/chats/:id/viewing', async ({ env, req, params }) => {
+  const u = await requireUser(env, req);
+  const c = await chatAccess(env, params.id, u);
+  const b = await readJSON(req);
+  const at = V.int(b.at, 'Время осмотра', { min: now() - 3600, max: now() + 90 * 86400 });
+  const data = { at, address: V.str(b.address, 'Место', { max: 200 }), lat: V.num(b.lat, 'lat', { min: -90, max: 90 }), lng: V.num(b.lng, 'lng', { min: -180, max: 180 }) };
+  const id = rid('m'); const ts = now();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO messages(id,chat_id,sender_id,kind,body,created_at) VALUES(?,?,?,'viewing',?,?)").bind(id, c.id, u.id, JSON.stringify(data), ts),
+    env.DB.prepare('UPDATE chats SET last_message_at=? WHERE id=?').bind(ts, c.id),
+  ]);
+  const when = new Date(at * 1000).toLocaleString('ru-RU', { timeZone: 'Asia/Yekaterinburg', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  await notifyChat(env, c, u, `Осмотр автомобиля: ${when}, ${data.address}`, 'viewing');
+  return { id, created_at: ts };
+});
 route('POST', '/v1/chats/:id/block', async ({ env, req, params }) => {
   const u = await requireUser(env, req);
   const c = await chatAccess(env, params.id, u);
@@ -1220,7 +1244,7 @@ route('POST', '/v1/chats/:id/block', async ({ env, req, params }) => {
   return { ok: true };
 });
 
-async function notifyChat(env, c, sender, text) {
+async function notifyChat(env, c, sender, text, kind = 'message') {
   const recipients = [];
   if (c.buyer_id !== sender.id) recipients.push(c.buyer_id);
   if (c.seller_user_id && c.seller_user_id !== sender.id) recipients.push(c.seller_user_id);
@@ -1228,7 +1252,7 @@ async function notifyChat(env, c, sender, text) {
     const staff = await env.DB.prepare("SELECT m.user_id FROM store_members m JOIN store_roles r ON r.role=m.role WHERE m.store_id=? AND m.status='active' AND r.can_chat=1").bind(c.store_id).all();
     recipients.push(...staff.results.map((s) => s.user_id));
   }
-  for (const r of recipients) await notify(env, r, 'message', sender.name || 'Новое сообщение', text.slice(0, 140), 'chat', c.id);
+  for (const r of recipients) await notify(env, r, kind, sender.name || 'Новое сообщение', text.slice(0, 140), 'chat', c.id);
 }
 
 // Предложение цены
@@ -1295,7 +1319,15 @@ route('POST', '/v1/verification', async ({ env, req }) => {
 });
 
 // ───────────── Уведомления ─────────────
+const NOTIFY_KINDS = ['message', 'offer', 'price_drop', 'saved_search', 'moderation', 'viewing', 'store'];
+async function prefsOf(env, userId) {
+  const r = await env.DB.prepare('SELECT prefs_json FROM notification_prefs WHERE user_id=?').bind(userId).first();
+  const p = r ? JSON.parse(r.prefs_json) : {};
+  return Object.fromEntries(NOTIFY_KINDS.map((k) => [k, p[k] !== false]));
+}
 async function notify(env, userId, kind, title, body, refType, refId) {
+  const prefs = await prefsOf(env, userId);
+  if (prefs[kind] === false) return;
   await env.DB.prepare('INSERT INTO notifications(id,user_id,kind,title,body,ref_type,ref_id,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(rid('n'), userId, kind, title, body, refType, refId, now()).run();
   env.ctx?.waitUntil(sendPush(env, userId, title, body, { ref_type: refType, ref_id: refId, kind }).catch(() => {}));
 }
@@ -1303,6 +1335,15 @@ async function notifyPriceDrop(env, listing, newPrice) {
   const favs = await env.DB.prepare('SELECT user_id FROM favorites WHERE listing_id=?').bind(listing.id).all();
   for (const f of favs.results) await notify(env, f.user_id, 'price_drop', `${listing.brand} ${listing.model} подешевел`, `${listing.price.toLocaleString('ru-RU')} → ${newPrice.toLocaleString('ru-RU')} ₽`, 'listing', listing.id);
 }
+route('GET', '/v1/me/notification-prefs', async ({ env, req }) => prefsOf(env, (await requireUser(env, req)).id));
+route('PUT', '/v1/me/notification-prefs', async ({ env, req }) => {
+  const u = await requireUser(env, req); const b = await readJSON(req);
+  const clean = Object.fromEntries(NOTIFY_KINDS.filter((k) => typeof b[k] === 'boolean').map((k) => [k, b[k]]));
+  const cur = await prefsOf(env, u.id);
+  const next = { ...cur, ...clean };
+  await env.DB.prepare('INSERT INTO notification_prefs(user_id,prefs_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET prefs_json=excluded.prefs_json, updated_at=excluded.updated_at').bind(u.id, JSON.stringify(next), now()).run();
+  return next;
+});
 route('GET', '/v1/notifications', async ({ env, req }) => {
   const u = await requireUser(env, req);
   const rows = await env.DB.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100').bind(u.id).all();

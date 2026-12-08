@@ -48,6 +48,9 @@ struct ListingCard: Codable, Identifiable, Hashable {
     var favorites: Int?
     var authorName: String?
     var priceAtAdd: Int?
+    var photos: [String]?
+    var priceDrop: Int?
+    var priceBadge: String?     // great, good, fair, high
 
     var coordinate: CLLocationCoordinate2D? {
         guard let lat, let lng else { return nil }

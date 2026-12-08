@@ -20,13 +20,16 @@ async function api(method, path, { token, body, raw, type } = {}) {
 }
 const login = async (tg_id, name) => (await api('POST', '/v1/auth/dev', { body: { tg_id, name } })).token;
 
-async function commonsPhotos(query, n = 3) {
+async function commonsPhotos(query, n = 3, attempt = 0) {
+  await new Promise((r) => setTimeout(r, 1500 + attempt * 4000)); // бережём лимиты Wikimedia
   try {
     const u = new URL('https://commons.wikimedia.org/w/api.php');
     Object.entries({ action: 'query', generator: 'search', gsrsearch: `filetype:bitmap ${query}`, gsrnamespace: '6', gsrlimit: String(n + 4),
       prop: 'imageinfo', iiprop: 'url|size', iiurlwidth: '1280', format: 'json' }).forEach(([k, v]) => u.searchParams.set(k, v));
     const r = await fetch(u, { headers: { 'User-Agent': 'AutomarketScreenshots/1.0 (github.com/broot-ai/automarket-ios)' } });
-    const j = await r.json();
+    const txt = await r.text();
+    if (!txt.startsWith('{')) { if (attempt < 3) return commonsPhotos(query, n, attempt + 1); throw new Error('лимит Wikimedia'); }
+    const j = JSON.parse(txt);
     const pages = Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index);
     const urls = pages.map((p) => p.imageinfo?.[0]).filter((i) => i && i.width > i.height && i.thumburl).map((i) => i.thumburl).slice(0, n);
     const keys = [];

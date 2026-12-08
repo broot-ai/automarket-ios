@@ -191,6 +191,38 @@ test('фото: ключ из /v1/media сохраняется и отдаётс
   assert.equal(d.cover, 'https://api.test/media/' + key);
 });
 
+test('осмотр и настройки уведомлений: выключенный тип не приходит', async () => {
+  const { env, call, login } = setup();
+  const seller = await login(80, 'Продавец');
+  const l = await call('POST', '/v1/listings', { token: seller, body: car(env) });
+  const buyer = await login(81, 'Покупатель');
+  const p = await call('PUT', '/v1/me/notification-prefs', { token: seller, body: { message: false, viewing: true, hack: true } });
+  assert.equal(p.message, false); assert.equal(p.hack, undefined);
+  const chat = await call('POST', '/v1/chats', { token: buyer, body: { listing_id: l.id } });
+  await call('POST', `/v1/chats/${chat.id}/messages`, { token: buyer, body: { body: 'Привет' } });
+  const at = Math.floor(Date.now() / 1000) + 86400;
+  const v = await call('POST', `/v1/chats/${chat.id}/viewing`, { token: buyer, body: { at, address: 'ул. Ленина, 1' } });
+  assert.equal(v.http, 200, v.error);
+  const n = await call('GET', '/v1/notifications', { token: seller });
+  assert.deepEqual(n.items.map((x) => x.kind), ['viewing']);
+  const msgs = await call('GET', `/v1/chats/${chat.id}/messages`, { token: seller });
+  assert.equal(JSON.parse(msgs.items.find((m) => m.kind === 'viewing').body).address, 'ул. Ленина, 1');
+});
+
+test('карточка: фото для листания, снижение цены, оценка рынка', async () => {
+  const { env, call, login } = setup();
+  const t = await login(90, 'Рынок');
+  const t2 = await login(91, 'Рынок2');
+  const ids = [];
+  for (const [tok, price, mileage] of [[t, 3000000, 10000], [t, 3100000, 30000], [t2, 2900000, 50000], [t2, 2400000, 70000]]) ids.push((await call('POST', '/v1/listings', { token: tok, body: car(env, { price, mileage, photos: ['2026-12/u_abc/0f8fad5b-d9cb-469f-a165-70867728950e.jpg'] }) })).id);
+  await call('PATCH', `/v1/listings/${ids[0]}`, { token: t, body: { price: 2950000 } });
+  const all = (await call('GET', '/v1/listings?limit=10')).items;
+  const cheap = all.find((x) => x.id === ids[3]);
+  assert.equal(cheap.price_badge, 'great');
+  assert.equal(cheap.photos.length, 1);
+  assert.equal(all.find((x) => x.id === ids[0]).price_drop, 50000);
+});
+
 test('поиск, фильтры, главная, избранное', async () => {
   const { env, call, login } = setup();
   const t = await login(50, 'Продавец');

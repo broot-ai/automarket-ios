@@ -23,6 +23,7 @@ struct CatalogView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+                titleRow
                 Section {
                     content
                 } header: {
@@ -34,16 +35,7 @@ struct CatalogView: View {
         .refreshable { await reload() }
         .modifier(BottomInset(isRoot: isRoot))
         .appBackground()
-        .navigationTitle(isRoot ? "Каталог" : filter.title)
-        .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { withAnimation(.snappy) { grid.toggle() } } label: { Image(systemName: grid ? "list.bullet" : "square.grid.2x2") }
-                    .accessibilityLabel(grid ? "Список" : "Плитка")
-                Button { Task { await saveSearch() } } label: { Image(systemName: "bell.badge") }
-                    .accessibilityLabel("Сохранить поиск и получать уведомления")
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showFilters) {
             FilterPanel(filter: filter) { f in filter = f }
                 .presentationDetents([.large])
@@ -64,6 +56,29 @@ struct CatalogView: View {
                 showFilters = true
             }
         }
+    }
+
+    /// Компактная шапка: назад, заголовок и действия в одну строку — без пустого места сверху
+    private var titleRow: some View {
+        HStack(spacing: 10) {
+            if !isRoot {
+                GlassIconButton(icon: "chevron.left", size: 40) {
+                    var p = app.paths[app.tab] ?? []; if !p.isEmpty { p.removeLast() }; app.paths[app.tab] = p
+                }
+                .accessibilityLabel("Назад")
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(isRoot ? "Каталог" : filter.title).font(isRoot ? .largeTitle.bold() : .title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                if !isRoot, let total { Text(Fmt.plural(total, "автомобиль", "автомобиля", "автомобилей")).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 4)
+            GlassIconButton(icon: grid ? "list.bullet" : "square.grid.2x2", size: 40) { withAnimation(.snappy) { grid.toggle() } }
+                .accessibilityLabel(grid ? "Список" : "Плитка")
+            GlassIconButton(icon: "bell.badge", size: 40) { Task { await saveSearch() } }
+                .accessibilityLabel("Сохранить поиск и получать уведомления")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
     }
 
     private var controls: some View {
@@ -132,10 +147,7 @@ struct CatalogView: View {
     }
 
     private func cell(_ car: ListingCard, layout: AnimatedVehicleCard.Layout) -> some View {
-        Button { app.push(.listing(car.id)) } label: {
-            AnimatedVehicleCard(car: car, layout: layout)
-        }
-        .buttonStyle(PressableStyle())
+        AnimatedVehicleCard(car: car, layout: layout)
     }
 
     private func reload() async {
