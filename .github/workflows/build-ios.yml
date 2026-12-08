@@ -1,0 +1,212 @@
+# Сборка iOS-приложения «Автомаркет» в облаке GitHub (Mac не нужен) + автоматические скриншоты всех разделов.
+# Запускается при каждом изменении в main или вручную: Actions → «Сборка iOS» → Run workflow.
+# Результаты:
+#   • Automarket.ipa — в Releases (тег latest) и в Artifacts. Ставится через Sideloadly.
+#   • Скриншоты каждого раздела — в ветке `screenshots` (папка screens/) и в Artifacts.
+#   • Если сборка упала — ошибки в ветке `build-log` (errors.txt).
+
+name: Сборка iOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  APP: Automarket
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Сквозные тесты сервера (права, магазины, увольнение, продажа, дубли)
+        run: cd backend && node --test test/*.test.mjs
+
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Выбрать Xcode 26 или новее (нужен для Liquid Glass)
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -E 'Xcode_(2[6-9]|[3-9][0-9])' | grep -vi beta | sort -V | tail -1 || true)
+          [ -z "$XC" ] && XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -E 'Xcode_(2[6-9]|[3-9][0-9])' | sort -V | tail -1 || true)
+          [ -z "$XC" ] && XC=/Applications/Xcode.app
+          echo "Использую $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -q iphoneos || xcodebuild -downloadPlatform iOS
+
+      - name: XcodeGen
+        run: brew install xcodegen && xcodegen generate
+
+      - name: Собрать (без подписи)
+        run: |
+          xcodebuild -project $APP.xcodeproj -scheme $APP -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || {
+              echo "================ ОШИБКИ СБОРКИ ================"
+              grep -E "error:" build.log | sort -u | head -80
+              tail -40 build.log
+              exit 1
+            }
+          APP_PATH="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/$APP.app"
+          test -d "$APP_PATH"
+          # подпись-заглушка: Sideloadly переподпишет своим Apple ID
+          codesign --force --deep --sign - "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/$APP.ipa" Payload
+          ls -la "$GITHUB_WORKSPACE/$APP.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with: { name: Automarket-ipa, path: Automarket.ipa, retention-days: 30 }
+
+      - name: Опубликовать в Releases (постоянная ссылка)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest Automarket.ipa --title "Автомаркет — сборка ${{ github.run_number }}" \
+            --notes "Собрано из ${{ github.sha }}. Установка: Sideloadly → перетащить Automarket.ipa." --latest
+
+      - name: Записать результат в ветку build-log
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then echo "OK build ${{ github.run_number }} ${{ github.sha }}" > errors.txt
+          else
+            [ -f build.log ] || echo "build.log нет — ошибка до компиляции" > build.log
+            { echo "FAILED ${{ github.sha }}"; grep -E "error:" build.log | sort -u | head -150; echo "----- tail -----"; tail -60 build.log; } > errors.txt
+          fi
+          git config user.name "build-bot"; git config user.email "build-bot@users.noreply.github.com"
+          git checkout --orphan build-log
+          git rm -rfq --cached . >/dev/null 2>&1 || true
+          git add -f errors.txt
+          git commit -qm "Сборка ${{ github.run_number }}: ${{ job.status }}"
+          git push -f origin build-log
+
+  screenshots:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      - name: Xcode 26+
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -E 'Xcode_(2[6-9]|[3-9][0-9])' | grep -vi beta | sort -V | tail -1 || true)
+          [ -z "$XC" ] && XC=/Applications/Xcode.app
+          sudo xcode-select -s "$XC"; xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Запустить настоящий сервер локально (wrangler dev) и наполнить демо-данными
+        run: |
+          cd backend
+          npm i -g wrangler@4 >/dev/null 2>&1
+          sed -i '' 's/REPLACE_WITH_D1_ID/00000000-0000-4000-8000-000000000000/' wrangler.toml
+          wrangler d1 execute automarket --local --file=schema.sql >/dev/null
+          wrangler d1 execute automarket --local --file=seed.sql >/dev/null
+          nohup wrangler dev --local --port 8787 --ip 127.0.0.1 --var DEV_LOGIN:1 > ../wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 2; done
+          node scripts/seed-demo.mjs http://127.0.0.1:8787 > ../demo-ids.json
+          cat ../demo-ids.json
+
+      - name: Собрать для симулятора
+        run: |
+          brew install xcodegen >/dev/null && xcodegen generate
+          xcodebuild -project $APP.xcodeproj -scheme $APP -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" \
+            CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || { grep -E "error:" sim.log | sort -u | head -60; exit 1; }
+
+      - name: Снять скриншоты каждого раздела
+        run: |
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[6-9] Pro \(|iPhone 1[6-9] \(|iPhone Air" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          [ -z "$DEV" ] && DEV=$(xcrun simctl list devices available | grep iPhone | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "Симулятор: $DEV"
+          xcrun simctl boot "$DEV" || true
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl ui "$DEV" appearance dark
+          xcrun simctl status_bar "$DEV" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          xcrun simctl location "$DEV" set 61.2540,73.3960 || true
+          xcrun simctl install "$DEV" "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/$APP.app"
+          BID=ru.automarket.app
+          xcrun simctl privacy "$DEV" grant location $BID || true
+          COMPARE=$(node -e "const d=require('./demo-ids.json');console.log('('+d.compare.map(x=>'\"'+x+'\"').join(',')+')')")
+          mkdir -p screens
+          shot() {
+            name=$1; screen=$2; wait=${3:-7}
+            xcrun simctl terminate "$DEV" $BID 2>/dev/null || true
+            xcrun simctl launch "$DEV" $BID -server http://127.0.0.1:8787 -devLogin 1001 -screen "$screen" -am_compare "$COMPARE" >/dev/null
+            sleep "$wait"
+            xcrun simctl io "$DEV" screenshot "screens/$name.png" >/dev/null
+            echo "✓ $name"
+          }
+          shot 00-launch home 12
+          shot 01-home home 8
+          shot 02-catalog catalog
+          shot 03-filters filters 8
+          shot 04-listing listing 10
+          shot 05-sell sell
+          shot 06-favorites favorites
+          shot 07-compare compare 10
+          shot 08-profile profile
+          shot 09-store store 9
+          shot 10-dashboard dashboard 9
+          shot 11-members members 9
+          shot 12-create-store createstore
+          shot 13-chats chats 8
+          shot 14-chat chat 10
+          shot 15-map map 12
+          shot 16-notifications notifications
+          shot 17-my-listings mylistings
+          shot 18-settings settings
+          xcrun simctl ui "$DEV" appearance light
+          shot 19-home-light home 8
+          shot 20-listing-light listing 10
+          rm -f screens/00-launch.png
+          ls -la screens
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: screens, retention-days: 30 }
+
+      - name: Сохранить скриншоты в ветку screenshots
+        run: |
+          git config user.name "build-bot"; git config user.email "build-bot@users.noreply.github.com"
+          cp -R screens /tmp/screens
+          git checkout --orphan screenshots
+          git rm -rfq --cached . >/dev/null 2>&1 || true
+          rm -rf ./* 2>/dev/null || true
+          cp -R /tmp/screens ./screens
+          { echo "# Скриншоты Автомаркета"; echo; echo "Сборка ${{ github.run_number }}, коммит ${{ github.sha }}. Сняты автоматически на симуляторе iPhone с локальным сервером и демо-данными."; echo; for f in screens/*.png; do echo "### $(basename $f .png)"; echo "<img src=\"$f\" width=\"300\">"; echo; done; } > README.md
+          git add -f screens README.md
+          git commit -qm "Скриншоты сборки ${{ github.run_number }}"
+          git push -f origin screenshots
+
+      - name: Записать ошибки в ветку shots-log
+        if: failure()
+        run: |
+          { echo "FAILED ${{ github.sha }}"; echo "--- sim build errors ---"; grep -E "error:" sim.log 2>/dev/null | sort -u | head -150;
+            echo "--- sim tail ---"; tail -40 sim.log 2>/dev/null; echo "--- wrangler ---"; tail -80 wrangler.log 2>/dev/null; cat demo-ids.json 2>/dev/null; } > errors.txt
+          git config user.name "build-bot"; git config user.email "build-bot@users.noreply.github.com"
+          cp errors.txt /tmp/errors.txt
+          git checkout --orphan shots-log
+          git rm -rfq --cached . >/dev/null 2>&1 || true
+          cp /tmp/errors.txt errors.txt
+          git add -f errors.txt
+          git commit -qm "Скриншоты: ошибка ${{ github.run_number }}"
+          git push -f origin shots-log

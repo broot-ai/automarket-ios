@@ -1,0 +1,352 @@
+import SwiftUI
+import PhotosUI
+import AVFoundation
+
+struct ChatsListView: View {
+    let storeId: String?
+    @Environment(AppState.self) private var app
+    @State private var state: Loadable<[ChatPreview]> = .idle
+
+    var body: some View {
+        ScrollView {
+            LoadableView(state: state, retry: { Task { await load() } }) {
+                VStack(spacing: 10) { ForEach(0..<5, id: \.self) { _ in RoundedRectangle(cornerRadius: 18).fill(.quaternary).frame(height: 74).shimmer() } }.padding(20)
+            } content: { list in
+                if list.isEmpty {
+                    EmptyStateView(icon: "bubble.left.and.bubble.right", title: "Сообщений пока нет",
+                                   message: storeId == nil ? "Напишите продавцу со страницы автомобиля — переписка появится здесь." : "Когда покупатели напишут магазину, диалоги появятся здесь.")
+                }
+                LazyVStack(spacing: 8) {
+                    ForEach(list) { c in
+                        Button { app.push(.chat(c.id)) } label: { row(c) }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+        .appBackground()
+        .navigationTitle(storeId == nil ? "Сообщения" : "Сообщения магазина")
+        .refreshable { await load() }
+        .task {
+            await load()
+            // простой опрос раз в 10 секунд, пока экран открыт
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                await load()
+            }
+        }
+    }
+
+    private func row(_ c: ChatPreview) -> some View {
+        HStack(spacing: 12) {
+            VehiclePhoto(path: c.cover).frame(width: 58, height: 58).clipShape(.rect(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(c.peerName ?? "Собеседник").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if c.isStore == true { Image(systemName: "storefront.fill").font(.caption).foregroundStyle(Theme.accent) }
+                    Spacer()
+                    Text(Fmt.relative(c.lastMessageAt)).font(.caption2).foregroundStyle(.secondary)
+                }
+                Text(c.title).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                HStack {
+                    Text(c.lastText ?? "").font(.subheadline).foregroundStyle((c.unread ?? 0) > 0 ? .primary : .secondary).lineLimit(1)
+                    Spacer()
+                    if let u = c.unread, u > 0 { Text("\(u)").font(.caption2.bold()).foregroundStyle(.white).frame(minWidth: 20, minHeight: 20).background(Theme.accent, in: .circle) }
+                }
+            }
+        }
+        .padding(12).glassCard(20, interactive: true)
+    }
+
+    private func load() async {
+        do {
+            var q: [URLQueryItem] = []
+            if let s = storeId { q.append(URLQueryItem(name: "store_id", value: s)) }
+            let r: Items<ChatPreview> = try await API.shared.get("/v1/chats", q)
+            withAnimation { state = .loaded(r.items) }
+            if AppSettings.launchScreen == "chat", let f = r.items.first, (app.paths[app.tab] ?? []).count == 1 { app.push(.chat(f.id)) }
+            await app.refreshBadges()
+        } catch { if state.value == nil { state = .failed(error.localizedDescription) } }
+    }
+}
+
+struct ChatView: View {
+    let chatId: String
+    @Environment(AppState.self) private var app
+    @State private var thread: ChatThread?
+    @State private var messages: [Message] = []
+    @State private var text = ""
+    @State private var sending = false
+    @State private var error: String?
+    @State private var photo: PhotosPickerItem?
+    @State private var recorder = VoiceRecorder()
+    @State private var showReport = false
+    @FocusState private var focused: Bool
+
+    private var quickReplies: [String] {
+        thread?.chat.mySide == "seller"
+            ? ["Да, автомобиль в продаже", "Можно посмотреть сегодня", "Торг у капота", "Отправлю видео"]
+            : ["Автомобиль ещё в продаже?", "Когда можно посмотреть?", "Возможен торг?", "Пришлите VIN, пожалуйста"]
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let l = thread?.chat.listing {
+                Button { app.push(.listing(l.id)) } label: {
+                    HStack(spacing: 10) {
+                        VehiclePhoto(path: l.cover).frame(width: 46, height: 36).clipShape(.rect(cornerRadius: 8))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(l.title), \(String(l.year))").font(.caption.weight(.semibold)).lineLimit(1)
+                            Text(Fmt.price(l.price)).font(.caption).foregroundStyle(Theme.accent)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .padding(10).glassCard(16, interactive: true)
+                }
+                .buttonStyle(.plain).padding(.horizontal, 12).padding(.top, 6)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        if thread != nil && messages.isEmpty {
+                            Text("Начните диалог — продавец получит уведомление").font(.footnote).foregroundStyle(.secondary).padding(.top, 40)
+                        }
+                        ForEach(messages) { m in bubble(m).id(m.id) }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: messages.count) { _, _ in if let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } } }
+            }
+            composer
+        }
+        .appBackground()
+        .navigationTitle(thread?.chat.mySide == "seller" ? "Покупатель" : (thread?.chat.listing?.seller.name ?? "Чат"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Menu {
+                Button(role: .destructive) { showReport = true } label: { Label("Пожаловаться", systemImage: "exclamationmark.bubble") }
+                Button(role: .destructive) { Task { await block() } } label: { Label("Заблокировать", systemImage: "hand.raised") }
+            } label: { Image(systemName: "ellipsis.circle") }
+        }
+        .sheet(isPresented: $showReport) { ReportSheet(targetType: "message", targetId: chatId).presentationDetents([.medium]) }
+        .task {
+            await load(full: true)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                await load(full: false)
+            }
+        }
+        .onChange(of: photo) { _, p in Task { await sendPhoto(p) } }
+    }
+
+    @ViewBuilder private func bubble(_ m: Message) -> some View {
+        if m.kind == "system" {
+            Text(m.body ?? "").font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6).glassEffect(.regular, in: .capsule).padding(.vertical, 4)
+        } else {
+            HStack {
+                if m.mine { Spacer(minLength: 50) }
+                VStack(alignment: m.mine ? .trailing : .leading, spacing: 4) {
+                    content(m)
+                    HStack(spacing: 3) {
+                        Text(Fmt.time(m.createdAt))
+                        if m.mine { Image(systemName: m.read == true ? "checkmark.circle.fill" : m.delivered == true ? "checkmark.circle" : "clock") }
+                    }
+                    .font(.caption2).foregroundStyle(m.mine ? .white.opacity(0.7) : .secondary)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(m.mine ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.gray.opacity(0.22)), in: .rect(cornerRadius: 18))
+                .foregroundStyle(m.mine ? .white : .primary)
+                if !m.mine { Spacer(minLength: 50) }
+            }
+            .transition(.move(edge: m.mine ? .trailing : .leading).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder private func content(_ m: Message) -> some View {
+        switch m.kind {
+        case "image":
+            RemoteImage(url: API.shared.media(m.media)) { Color.gray }.frame(width: 220, height: 160).clipShape(.rect(cornerRadius: 12))
+        case "voice":
+            VoicePlayerView(url: API.shared.media(m.media), tint: m.mine ? .white : Theme.accent)
+        case "offer":
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Предложение цены", systemImage: "rublesign.circle.fill").font(.caption.weight(.semibold))
+                Text(Fmt.price(m.offer?.amount ?? 0)).font(.title3.bold())
+                if let b = m.body, !b.isEmpty { Text(b).font(.footnote) }
+                if m.offer?.status == "pending" && thread?.chat.mySide == "seller" && !m.mine, let ref = m.refId {
+                    HStack {
+                        Button("Принять") { Task { await answer(ref, "accepted") } }.buttonStyle(.glassProminent).tint(Theme.success)
+                        Button("Отклонить") { Task { await answer(ref, "declined") } }.buttonStyle(.glass)
+                    }
+                    .controlSize(.small)
+                } else if let s = m.offer?.status {
+                    Text(["pending": "Ждёт ответа", "accepted": "Принято ✓", "declined": "Отклонено", "withdrawn": "Отозвано", "expired": "Неактуально"][s] ?? s).font(.caption.weight(.semibold))
+                }
+            }
+        case "listing":
+            Button { if let id = m.refId { app.push(.listing(id)) } } label: { Label("Открыть автомобиль", systemImage: "car.fill").font(.subheadline.weight(.semibold)) }
+                .buttonStyle(.plain)
+        default:
+            Text(m.body ?? "").font(.body).textSelection(.enabled)
+        }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 8) {
+            if let error { Text(error).font(.caption).foregroundStyle(Theme.danger) }
+            if thread?.chat.blocked == true {
+                Text("Вы заблокировали собеседника").font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
+            } else {
+                if messages.count < 3 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) { ForEach(quickReplies, id: \.self) { q in Chip(title: q) { text = q; Task { await send() } } } }.padding(.horizontal, 12)
+                    }
+                }
+                GlassEffectContainer(spacing: 8) {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        PhotosPicker(selection: $photo, matching: .images) { Image(systemName: "photo").font(.title3).frame(width: 40, height: 40) }
+                            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Отправить фото")
+                        if recorder.isRecording {
+                            HStack {
+                                Circle().fill(Theme.danger).frame(width: 10, height: 10)
+                                Text("Запись \(Int(recorder.elapsed)) с").font(.subheadline.monospacedDigit())
+                                Spacer()
+                                Button("Отмена") { recorder.cancel() }.font(.subheadline)
+                            }
+                            .padding(.horizontal, 14).frame(height: 40).glassEffect(.regular, in: .capsule)
+                        } else {
+                            TextField("Сообщение", text: $text, axis: .vertical).lineLimit(1...5).focused($focused)
+                                .padding(.horizontal, 14).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 20))
+                        }
+                        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button { Task { await toggleVoice() } } label: {
+                                Image(systemName: recorder.isRecording ? "arrow.up" : "mic.fill").font(.title3.weight(.semibold)).foregroundStyle(recorder.isRecording ? .white : .primary).frame(width: 40, height: 40)
+                                    .background(recorder.isRecording ? Theme.accent : .clear, in: .circle)
+                            }
+                            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(recorder.isRecording ? "Отправить голосовое" : "Записать голосовое")
+                        } else {
+                            Button { Task { await send() } } label: {
+                                Image(systemName: "arrow.up").font(.title3.weight(.bold)).foregroundStyle(.white).frame(width: 40, height: 40).background(Theme.accent, in: .circle)
+                            }
+                            .buttonStyle(.plain).disabled(sending).accessibilityLabel("Отправить")
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    // MARK: действия
+
+    private func load(full: Bool) async {
+        do {
+            let t: ChatThread = try await API.shared.get("/v1/chats/\(chatId)/messages")
+            thread = t
+            if t.items.map(\.id) != messages.map(\.id) || t.items.map(\.read) != messages.map(\.read) || t.items.map(\.offer) != messages.map(\.offer) {
+                withAnimation(.snappy) { messages = t.items }
+            }
+            error = nil
+        } catch { if full { self.error = error.localizedDescription } }
+    }
+    private func send() async {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        sending = true; text = ""
+        defer { sending = false }
+        do {
+            let _: IDResponse = try await API.shared.post("/v1/chats/\(chatId)/messages", ["kind": "text", "body": body])
+            Haptics.tap(.light)
+            await load(full: false)
+        } catch { text = body; self.error = error.localizedDescription }
+    }
+    private func sendPhoto(_ item: PhotosPickerItem?) async {
+        guard let item, let data = try? await item.loadTransferable(type: Data.self), let p = DraftPhoto.make(from: data), let jpeg = try? Data(contentsOf: p.url) else { return }
+        do {
+            let up = try await API.shared.upload(jpeg, contentType: "image/jpeg")
+            let _: IDResponse = try await API.shared.post("/v1/chats/\(chatId)/messages", ["kind": "image", "media": up.key])
+            photo = nil
+            await load(full: false)
+        } catch { self.error = error.localizedDescription }
+    }
+    private func toggleVoice() async {
+        if recorder.isRecording {
+            guard let url = recorder.stop(), let data = try? Data(contentsOf: url) else { return }
+            do {
+                let up = try await API.shared.upload(data, contentType: "audio/m4a")
+                let _: IDResponse = try await API.shared.post("/v1/chats/\(chatId)/messages", ["kind": "voice", "media": up.key])
+                await load(full: false)
+            } catch { self.error = error.localizedDescription }
+        } else {
+            if await recorder.start() == false { error = "Нет доступа к микрофону. Разрешите его в Настройках." }
+        }
+    }
+    private func answer(_ offerId: String, _ a: String) async {
+        do { let _: OK = try await API.shared.post("/v1/offers/\(offerId)/answer", ["answer": a]); Haptics.tap(.success); await load(full: false) }
+        catch { self.error = error.localizedDescription }
+    }
+    private func block() async {
+        do { let _: OK = try await API.shared.post("/v1/chats/\(chatId)/block"); app.flash("Собеседник заблокирован"); await load(full: false) }
+        catch { app.flash(error.localizedDescription) }
+    }
+}
+
+// MARK: - Голосовые сообщения
+
+@Observable
+final class VoiceRecorder {
+    var isRecording = false
+    var elapsed: TimeInterval = 0
+    private var recorder: AVAudioRecorder?
+    private var timer: Timer?
+    private var url: URL { FileManager.default.temporaryDirectory.appendingPathComponent("voice.m4a") }
+
+    @MainActor
+    func start() async -> Bool {
+        let granted = await AVAudioApplication.requestRecordPermission()
+        guard granted else { return false }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try AVAudioSession.sharedInstance().setActive(true)
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue]
+            recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder?.record(forDuration: 120)
+            isRecording = true; elapsed = 0
+            Haptics.tap(.medium)
+            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.elapsed = self?.recorder?.currentTime ?? 0 }
+            return true
+        } catch { return false }
+    }
+    func stop() -> URL? {
+        recorder?.stop(); timer?.invalidate(); isRecording = false
+        return elapsed >= 1 ? url : nil
+    }
+    func cancel() { recorder?.stop(); recorder?.deleteRecording(); timer?.invalidate(); isRecording = false }
+}
+
+struct VoicePlayerView: View {
+    var url: URL?
+    var tint: Color
+    @State private var player: AVPlayer?
+    @State private var playing = false
+    var body: some View {
+        Button {
+            guard let url else { return }
+            if player == nil { player = AVPlayer(url: url) }
+            if playing { player?.pause() } else { player?.seek(to: .zero); player?.play() }
+            playing.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill").font(.title2)
+                HStack(spacing: 2) { ForEach(0..<18, id: \.self) { i in Capsule().frame(width: 3, height: CGFloat([6, 12, 18, 10, 14, 8, 16][i % 7])) } }
+                Text("Голосовое").font(.caption)
+            }
+            .foregroundStyle(tint)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(playing ? "Пауза" : "Воспроизвести голосовое сообщение")
+    }
+}

@@ -1,0 +1,59 @@
+# Деплой сервера на Cloudflare. Работает, когда в репозитории заданы секреты (Settings → Secrets → Actions):
+#   CLOUDFLARE_API_TOKEN  — токен с правами Workers Scripts:Edit, D1:Edit, Workers R2 Storage:Edit
+#   CLOUDFLARE_ACCOUNT_ID — ID аккаунта Cloudflare
+#   TG_BOT_TOKEN          — токен бота входа (от @BotFather)
+#   BOT_USERNAME          — имя бота без @
+# Без секретов workflow просто пропускается.
+
+name: Деплой сервера
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/deploy-backend.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Проверка секретов
+        id: check
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Секреты Cloudflare не заданы — деплой пропущен"; echo "skip=1" >> $GITHUB_OUTPUT
+          fi
+      - name: Тесты
+        if: steps.check.outputs.skip != '1'
+        run: cd backend && node --test test/*.test.mjs
+      - name: База D1, хранилище R2, деплой
+        if: steps.check.outputs.skip != '1'
+        run: |
+          cd backend
+          npm i -g wrangler@4 >/dev/null 2>&1
+          ID=$(wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s).find(d=>d.name==='automarket');console.log(x?x.uuid:'')})")
+          if [ -z "$ID" ]; then
+            wrangler d1 create automarket
+            ID=$(wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{console.log(JSON.parse(s).find(d=>d.name==='automarket').uuid)})")
+          fi
+          sed -i "s/REPLACE_WITH_D1_ID/$ID/" wrangler.toml
+          wrangler r2 bucket create automarket-media 2>/dev/null || true
+          # схема идемпотентна (IF NOT EXISTS / INSERT OR IGNORE) — повторный запуск безопасен
+          wrangler d1 execute automarket --remote --file=schema.sql -y
+          wrangler d1 execute automarket --remote --file=seed.sql -y
+          if [ -n "${{ secrets.BOT_USERNAME }}" ]; then sed -i "s/^BOT_USERNAME = \"\"/BOT_USERNAME = \"${{ secrets.BOT_USERNAME }}\"/" wrangler.toml; fi
+          wrangler deploy | tee deploy.log
+          if [ -n "${{ secrets.TG_BOT_TOKEN }}" ]; then
+            echo "${{ secrets.TG_BOT_TOKEN }}" | wrangler secret put TG_BOT_TOKEN
+            SECRET=$(openssl rand -hex 16)
+            echo "$SECRET" | wrangler secret put TG_WEBHOOK_SECRET
+            URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+            curl -s "https://api.telegram.org/bot${{ secrets.TG_BOT_TOKEN }}/setWebhook" -d "url=$URL/tg/webhook" -d "secret_token=$SECRET" -d 'allowed_updates=["message","callback_query"]'
+            echo; echo "Адрес сервера: $URL — укажите его в приложении"
+          fi

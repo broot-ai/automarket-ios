@@ -1,0 +1,25 @@
+# Cloudflare Worker «Автомаркет». Деплой делает GitHub Actions (.github/workflows/deploy-backend.yml),
+# он же сам создаёт базу D1 и подставляет её ID. Вручную: npx wrangler deploy
+name = "automarket"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "automarket"
+database_id = "REPLACE_WITH_D1_ID"
+
+# Фото и видео объявлений. Если бакет не создан — загрузка фото вернёт понятную ошибку.
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "automarket-media"
+
+[triggers]
+crons = ["17 * * * *"]
+
+[vars]
+BOT_USERNAME = ""
+OWNER_TG_ID = "6254951831"
+DEV_LOGIN = "0"
+# Секреты задаются командой `wrangler secret put` (или из GitHub Secrets в workflow):
+# TG_BOT_TOKEN, TG_WEBHOOK_SECRET, APNS_KEY_ID, APNS_TEAM_ID, APNS_PRIVATE_KEY, APNS_TOPIC

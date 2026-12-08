@@ -1,0 +1,87 @@
+name: Automarket
+options:
+  bundleIdPrefix: ru.automarket
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: ru
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Automarket:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: App
+        excludes:
+          - "Info.plist"
+    dependencies:
+      - target: AutomarketWidgets
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ru.automarket.app
+        PRODUCT_NAME: Automarket
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: App/Info.plist
+        ENABLE_PREVIEWS: YES
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Автомаркет
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ru
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        LSApplicationQueriesSchemes:
+          - tg
+        NSCameraUsageDescription: Камера нужна, чтобы сфотографировать автомобиль для объявления и отсканировать VIN.
+        NSPhotoLibraryUsageDescription: Галерея нужна, чтобы прикрепить фото автомобиля к объявлению или отправить фото в чат.
+        NSPhotoLibraryAddUsageDescription: Автомаркет сохраняет QR-код магазина в галерею, когда вы нажимаете «Сохранить».
+        NSLocationWhenInUseUsageDescription: Геолокация нужна, чтобы показать автомобили и магазины рядом с вами.
+        NSMicrophoneUsageDescription: Микрофон нужен для голосовых сообщений продавцу.
+        NSFaceIDUsageDescription: Face ID защищает вход в приложение и кабинет магазина.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSUserActivityTypes:
+          - ru.automarket.app.listing
+        CFBundleURLTypes:
+          - CFBundleURLName: ru.automarket.app
+            CFBundleURLSchemes:
+              - automarket
+  AutomarketWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: AutomarketWidgets
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ru.automarket.app.widgets
+        PRODUCT_NAME: AutomarketWidgets
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: AutomarketWidgets/Info.plist
+        SKIP_INSTALL: YES
+    info:
+      path: AutomarketWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Автомаркет
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
