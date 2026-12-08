@@ -214,7 +214,7 @@ enum VehicleDetector {
                 try? VNImageRequestHandler(cgImage: cg).perform([req])
                 let labels = (req.results ?? []).filter { $0.confidence > 0.1 }.map { $0.identifier.lowercased() }
                 let keys = ["car", "vehicle", "automobile", "sedan", "suv", "truck", "jeep", "convertible", "minivan", "sports_car", "wheel", "tire"]
-                c.resume(labels.isEmpty || labels.contains { l in keys.contains { l.contains($0) } })
+                c.resume(returning: labels.isEmpty || labels.contains { l in keys.contains { l.contains($0) } })
             }
         }
     }
