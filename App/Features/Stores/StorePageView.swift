@@ -168,7 +168,7 @@ struct StorePageView: View {
                 EmptyStateView(icon: "car", title: "Нет автомобилей", message: tab == "sold" ? "Проданных пока нет" : "В этом разделе пока пусто")
             } else {
                 LazyVStack(spacing: 12) {
-                    ForEach(list) { c in AnimatedVehicleCard(car: c, layout: .row)) }
+                    ForEach(list) { c in AnimatedVehicleCard(car: c, layout: .row) }
                 }
                 .padding(.horizontal, 20)
             }

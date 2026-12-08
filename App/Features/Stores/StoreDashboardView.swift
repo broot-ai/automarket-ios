@@ -272,7 +272,7 @@ struct StoreListingsManager: View {
             if items.isEmpty { EmptyStateView(icon: "car", title: "Пусто", message: "Здесь появятся автомобили магазина в этом статусе.") }
             ForEach(items) { c in
                 VStack(alignment: .leading, spacing: 8) {
-                    AnimatedVehicleCard(car: c, layout: .row))
+                    AnimatedVehicleCard(car: c, layout: .row)
                     HStack(spacing: 12) {
                         Label("\(c.views ?? 0)", systemImage: "eye"); Label("\(c.contacts ?? 0)", systemImage: "phone"); Label("\(c.favorites ?? 0)", systemImage: "heart")
                         Spacer()
