@@ -418,6 +418,7 @@ export default {
       if (url.pathname.startsWith('/media/')) return serveMedia(env, url);
       if (url.pathname.startsWith('/s/')) return storeLanding(env, url);
       if (url.pathname === '/tg/webhook' && req.method === 'POST') return telegramWebhook(req, env);
+      if (url.pathname === '/tg/setup') return telegramSetup(env, url);
 
       for (const r of routes) {
         if (r.method !== req.method) continue;
@@ -484,6 +485,36 @@ route('POST', '/v1/auth/logout', async ({ env, req }) => {
   if (h) await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await sha256(h)).run();
   return { ok: true };
 });
+
+// Диагностика и подключение бота: откройте https://<сервер>/tg/setup в браузере
+async function telegramSetup(env, url) {
+  const check = {
+    'TG_BOT_TOKEN (секрет)': env.TG_BOT_TOKEN ? 'задан ✓' : 'НЕ ЗАДАН ✗',
+    'BOT_USERNAME': env.BOT_USERNAME ? env.BOT_USERNAME + ' ✓' : 'НЕ ЗАДАН ✗',
+    'TG_WEBHOOK_SECRET': env.TG_WEBHOOK_SECRET ? 'задан ✓' : 'не задан (можно и без него)',
+    'База D1 (DB)': env.DB ? 'подключена ✓' : 'НЕ ПОДКЛЮЧЕНА ✗',
+    'Хранилище фото (MEDIA)': env.MEDIA ? 'подключено ✓' : 'не подключено (фото не будут загружаться)',
+  };
+  const out = { 'Проверка настроек': check };
+  if (env.TG_BOT_TOKEN) {
+    const api = (m, body) => fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${m}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json()).catch((e) => ({ ok: false, description: String(e) }));
+    const me = await api('getMe');
+    out['Бот'] = me.ok ? `@${me.result.username} ✓` : `токен неверный: ${me.description}`;
+    if (me.ok && env.BOT_USERNAME && me.result.username.toLowerCase() !== env.BOT_USERNAME.replace('@', '').toLowerCase()) {
+      out['⚠️ BOT_USERNAME не совпадает'] = `в переменной «${env.BOT_USERNAME}», а токен от @${me.result.username}`;
+    }
+    if (me.ok) {
+      const hook = { url: `${url.origin}/tg/webhook`, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true };
+      if (env.TG_WEBHOOK_SECRET) hook.secret_token = env.TG_WEBHOOK_SECRET;
+      const set = await api('setWebhook', hook);
+      out['Подключение вебхука'] = set.ok ? 'подключён ✓' : set.description;
+      const info = await api('getWebhookInfo');
+      out['Состояние'] = { 'адрес': info.result?.url, 'в очереди': info.result?.pending_update_count, 'последняя ошибка': info.result?.last_error_message || 'нет ✓' };
+    }
+  }
+  out['Что дальше'] = 'Откройте бота в Telegram и нажмите «Старт» — он должен ответить. Затем войдите из приложения.';
+  return new Response(JSON.stringify(out, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+}
 
 async function telegramWebhook(req, env) {
   if (env.TG_WEBHOOK_SECRET && req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.TG_WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
