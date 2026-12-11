@@ -47,12 +47,7 @@ jobs:
           wrangler r2 bucket create automarket-media 2>/dev/null || true
           if ! wrangler r2 bucket list 2>/dev/null | grep -q automarket-media; then
             echo "⚠️ R2 не включён — фото загружаться не будут. Включите R2 в панели Cloudflare и перезапустите деплой."
-            python3 - <<'PY'
-import re
-p='wrangler.toml'; s=open(p).read()
-s=re.sub(r'\[\[r2_buckets\]\][^\[]*', '', s)
-open(p,'w').write(s)
-PY
+            sed -i '/\[\[r2_buckets\]\]/,/^bucket_name/d' wrangler.toml
           fi
           # схема идемпотентна (IF NOT EXISTS / INSERT OR IGNORE) — повторный запуск безопасен
           wrangler d1 execute automarket --remote --file=schema.sql
