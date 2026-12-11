@@ -31,7 +31,7 @@ jobs:
           fi
       - name: Тесты
         if: steps.check.outputs.skip != '1'
-        run: cd backend && node --test test/*.test.mjs
+        run: cd backend && node scripts/build.mjs && node --test test/*.test.mjs
       - name: База D1, хранилище R2, деплой
         if: steps.check.outputs.skip != '1'
         run: |

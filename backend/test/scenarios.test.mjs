@@ -302,3 +302,16 @@ test('мессенджер: сотрудник магазина видит ча�
   const denied = await call('GET', `/v1/chats/${chat.id}/messages`, { token: stranger });
   assert.equal(denied.http, 403);
 });
+
+test('пустая база создаётся сама при первом запросе', async () => {
+  const db = new DatabaseSync(':memory:');
+  const norm = (v) => (v === undefined ? null : v);
+  class S { constructor(q, a = []) { this.q = q; this.a = a; } bind(...a) { return new S(this.q, a.map(norm)); }
+    first() { return Promise.resolve(db.prepare(this.q).get(...this.a) ?? null); } all() { return Promise.resolve({ results: db.prepare(this.q).all(...this.a) }); }
+    run() { db.prepare(this.q).run(...this.a); return Promise.resolve({ meta: { changes: 1 } }); } _run() { db.prepare(this.q).run(...this.a); } }
+  const env = { DB: { prepare: (q) => new S(q), batch: async (st) => st.map((s) => s._run()) } };
+  const r = await worker.fetch(new Request('https://x/v1/catalog/brands'), env, { waitUntil() {} });
+  const j = await r.json();
+  assert.equal(r.status, 200, j.error);
+  assert.ok(j.items.length > 40);
+});

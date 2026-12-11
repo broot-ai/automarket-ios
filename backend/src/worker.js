@@ -2,6 +2,7 @@
 // Сервер — единственный источник истины. Все права проверяются здесь, а не в приложении.
 // Версия API: /v1/*. Админка: /admin. Медиа: /media/<key>.
 import { ADMIN_HTML } from './admin.js';
+import { SCHEMA, SCHEMA_VERSION } from './schema.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const rid = (p) => p + '_' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
@@ -322,9 +323,28 @@ async function readJSON(req) {
   try { return await req.json(); } catch { throw bad('Некорректный JSON'); }
 }
 
+// ───────────── База создаётся и обновляется сама ─────────────
+// Все команды схемы идемпотентны (IF NOT EXISTS / INSERT OR IGNORE), поэтому их можно безопасно выполнить повторно
+// при каждом изменении схемы. Версия хранится в таблице settings.
+let schemaReady = false;
+async function ensureSchema(env) {
+  if (schemaReady) return;
+  try {
+    const v = await env.DB.prepare("SELECT value FROM settings WHERE key='schema_version'").first();
+    if (v?.value === SCHEMA_VERSION) { schemaReady = true; return; }
+  } catch { /* таблиц ещё нет */ }
+  for (let i = 0; i < SCHEMA.length; i += 40) {
+    await env.DB.batch(SCHEMA.slice(i, i + 40).map((q) => env.DB.prepare(q)));
+  }
+  await env.DB.prepare("INSERT INTO settings(key,value) VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(SCHEMA_VERSION).run();
+  schemaReady = true;
+}
+
 export default {
   async fetch(req, env, ctx) {
     env.ctx = ctx;
+    if (!env.DB) return json({ error: 'База не подключена: добавьте привязку D1 с именем DB в настройках воркера', code: 'no_db' }, 500);
+    await ensureSchema(env);
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     try {
@@ -363,7 +383,7 @@ export default {
   },
   // раз в час: проверка сохранённых поисков, чистка
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(cron(env));
+    ctx.waitUntil(ensureSchema(env).then(() => cron(env)));
   },
 };
 

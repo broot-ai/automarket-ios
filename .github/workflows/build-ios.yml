@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Сквозные тесты сервера (права, магазины, увольнение, продажа, дубли)
-        run: cd backend && node --test test/*.test.mjs
+        run: cd backend && node scripts/build.mjs && node --test test/*.test.mjs
 
   ipa:
     runs-on: macos-latest
