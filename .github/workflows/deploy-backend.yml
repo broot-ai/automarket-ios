@@ -43,10 +43,20 @@ jobs:
             ID=$(wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{console.log(JSON.parse(s).find(d=>d.name==='automarket').uuid)})")
           fi
           sed -i "s/REPLACE_WITH_D1_ID/$ID/" wrangler.toml
+          # R2 (фото) требует включить R2 в аккаунте Cloudflare. Если не включено — сервер работает без загрузки фото
           wrangler r2 bucket create automarket-media 2>/dev/null || true
+          if ! wrangler r2 bucket list 2>/dev/null | grep -q automarket-media; then
+            echo "⚠️ R2 не включён — фото загружаться не будут. Включите R2 в панели Cloudflare и перезапустите деплой."
+            python3 - <<'PY'
+import re
+p='wrangler.toml'; s=open(p).read()
+s=re.sub(r'\[\[r2_buckets\]\][^\[]*', '', s)
+open(p,'w').write(s)
+PY
+          fi
           # схема идемпотентна (IF NOT EXISTS / INSERT OR IGNORE) — повторный запуск безопасен
-          wrangler d1 execute automarket --remote --file=schema.sql -y
-          wrangler d1 execute automarket --remote --file=seed.sql -y
+          wrangler d1 execute automarket --remote --file=schema.sql
+          wrangler d1 execute automarket --remote --file=seed.sql
           if [ -n "${{ secrets.BOT_USERNAME }}" ]; then sed -i "s/^BOT_USERNAME = \"\"/BOT_USERNAME = \"${{ secrets.BOT_USERNAME }}\"/" wrangler.toml; fi
           wrangler deploy | tee deploy.log
           if [ -n "${{ secrets.TG_BOT_TOKEN }}" ]; then
