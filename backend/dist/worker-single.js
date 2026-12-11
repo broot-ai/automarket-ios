@@ -391,18 +391,18 @@ async function readJSON(req) {
 // ───────────── База создаётся и обновляется сама ─────────────
 // Все команды схемы идемпотентны (IF NOT EXISTS / INSERT OR IGNORE), поэтому их можно безопасно выполнить повторно
 // при каждом изменении схемы. Версия хранится в таблице settings.
-let schemaReady = false;
+const schemaReady = new WeakSet();
 async function ensureSchema(env) {
-  if (schemaReady) return;
+  if (schemaReady.has(env.DB)) return;
   try {
     const v = await env.DB.prepare("SELECT value FROM settings WHERE key='schema_version'").first();
-    if (v?.value === SCHEMA_VERSION) { schemaReady = true; return; }
+    if (v?.value === SCHEMA_VERSION) { schemaReady.add(env.DB); return; }
   } catch { /* таблиц ещё нет */ }
   for (let i = 0; i < SCHEMA.length; i += 40) {
     await env.DB.batch(SCHEMA.slice(i, i + 40).map((q) => env.DB.prepare(q)));
   }
   await env.DB.prepare("INSERT INTO settings(key,value) VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(SCHEMA_VERSION).run();
-  schemaReady = true;
+  schemaReady.add(env.DB);
 }
 
 export default {
